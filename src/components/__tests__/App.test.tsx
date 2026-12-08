@@ -908,12 +908,12 @@ describe('Paws Off App UI', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/drum volume/i)).not.toBeInTheDocument();
 
-    // Drum kit drawer starts folded on Acoustic Kit under Sound and mix
+    // Drum kit drawer starts folded on Electro 909 under Sound and mix
     const drumKitBtn = within(soundAndMixRegion).getByRole('button', {
       name: /drum kit/i,
     });
     expect(drumKitBtn).toHaveAttribute('aria-expanded', 'false');
-    expect(within(drumKitBtn).getByText('Acoustic Kit')).toBeInTheDocument();
+    expect(within(drumKitBtn).getByText('Electro 909')).toBeInTheDocument();
 
     // Enable Drum groove and choose Jazz style
     await user.click(drumToggle);
@@ -935,7 +935,7 @@ describe('Paws Off App UI', () => {
     expect(
       within(allowedChordsRegion).getByLabelText(/drum volume/i),
     ).toBeInTheDocument();
-    expect(within(allowedChordsRegion).getByText('50%')).toBeInTheDocument();
+    expect(within(allowedChordsRegion).getByText('75%')).toBeInTheDocument();
 
     await user.click(within(styleGroup).getByRole('button', { name: 'Jazz' }));
     expect(
@@ -949,8 +949,13 @@ describe('Paws Off App UI', () => {
     const kitButtons = within(kitGrid).getAllByRole('button');
     expect(kitButtons).toHaveLength(4);
     expect(
-      within(kitGrid).getByRole('button', { name: /acoustic kit/i }),
+      within(kitGrid).getByRole('button', { name: /electro 909/i }),
     ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(kitGrid).getByRole('button', {
+        name: /lo-fi kit.*dusty chill-hop study drums/i,
+      }),
+    ).toBeInTheDocument();
     await user.click(
       within(kitGrid).getByRole('button', { name: /classic 808/i }),
     );
@@ -962,6 +967,6 @@ describe('Paws Off App UI', () => {
     expect(saved.drumsEnabled).toBe(true);
     expect(saved.drumStyle).toBe('jazz-swing');
     expect(saved.drumKit).toBe('drum-machine-808');
-    expect(saved.drumVolume).toBe(0.5);
+    expect(saved.drumVolume).toBe(0.75);
   });
 });

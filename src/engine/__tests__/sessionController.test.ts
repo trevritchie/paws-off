@@ -47,7 +47,7 @@ class FakeSynth implements SynthEngine {
   }[] = [];
   chordVolume = 0.75;
   melodyVolume = 0.5;
-  drumVolume = 0.5;
+  drumVolume = 0.75;
   voiceVolume = 0.65;
   ambience: AmbienceMode = 'warm-room';
   outputProfile: AudioOutputProfile = 'auto';

@@ -3,7 +3,7 @@ import type { DrumKitId } from '../types/settings';
 
 export type SampledDrumKitId = 'acoustic-kit' | 'lofi-kit';
 
-export const DRUM_SAMPLES_VERSION = '1';
+export const DRUM_SAMPLES_VERSION = '2';
 
 export const SAMPLED_DRUM_KITS: readonly SampledDrumKitId[] = [
   'acoustic-kit',

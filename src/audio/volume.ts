@@ -28,7 +28,7 @@ export function droneSliderToGain(slider: number): number {
   return perceptualTaper(slider, 1.8) * 0.28;
 }
 
-/** Drum bus gain: 50% -> ~0.38 (balanced underneath chords), 100% -> 1.32. */
+/** Drum bus gain: 50% -> ~0.38, 75% -> ~0.79 (default), 100% -> 1.32. */
 export function drumSliderToGain(slider: number): number {
   return perceptualTaper(slider, 1.8) * 1.32;
 }

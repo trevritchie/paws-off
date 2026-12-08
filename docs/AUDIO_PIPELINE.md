@@ -82,9 +82,9 @@ Paws Off includes **16 sampled instruments** alongside 14 pure Web Audio synths 
 
 - **SATB Choir** (`satb-choir` in `public/choir/`, 20 MP3s = 10 pitches x `ooh`/`ahh`)
 - **15 Acoustic Sample Packs** (`public/samples/<id>/`, 164 MP3s across 15 instruments)
-- **2 Acoustic Drum Kits** (`public/drums/{acoustic-kit,lofi-kit}/`, 24 one-shot MP3s processed from CC0 `sfzinstruments/virtuosity_drums`)
+- **2 Sampled Drum Kits** (`public/drums/{acoustic-kit,lofi-kit}/`, 24 one-shot MP3s processed from CC0 1.0 `Virtuosity Drums`, `Karoryfer Swirly Drums`, and `SFZ Instruments Body Percussion`)
 
-All 18 sampled packs are codified in [`scripts/process_samples.py`](../scripts/process_samples.py). Every sample is converted to **44.1 kHz mono MP3 at `64 kbps`** (`libmp3lame`), giving small on-demand bundles (`~47-50 KB` per drum kit, `~140-260 KB` per pitched instrument) that decode fast in mobile Safari/Chrome while letting runtime Web Audio stereo panning (`StereoPannerNode`) place each voice cleanly.
+All 18 sampled packs are codified in [`scripts/process_samples.py`](../scripts/process_samples.py). Every sample is converted to **44.1 kHz mono MP3 at `64 kbps`** (`libmp3lame`), giving small on-demand bundles (`~31-50 KB` per drum kit, `~140-260 KB` per pitched instrument) that decode fast in mobile Safari/Chrome while letting runtime Web Audio stereo panning (`StereoPannerNode`) place each voice cleanly.
 
 ### 2.1 Master Instrument Matrix
 
@@ -137,8 +137,9 @@ Processed MP3s are further shaped in real time by `src/audio/sampleBank.ts`, `sr
 
 ### 2.4 Drum Kits (`src/audio/drumSampleBank.ts`, `src/audio/drumSynth.ts`)
 
-- **Acoustic Kit (`acoustic-kit`) & Lo-Fi Kit (`lofi-kit`):** 12 one-shot pieces per kit (`kick`, `snare`, `snare-ghost`, `rim`, `hihat-closed`, `hihat-closed-alt`, `hihat-open`, `hihat-pedal`, `ride`, `tom-high`, `tom-low`, `shaker`) derived from CC0 1.0 `Virtuosity Drums` (`kickmic` + `oh` blends, `snaremic` + `oh` blends, `lofi` ribbon kit, and `perc/close/shaker`), aligned to a `1 ms` phase-coherent pre-roll and tightly trimmed (`0.36-0.38s` kick envelope so bass inversions remain clear).
-- **Pure Web Audio Drum Machines (`drum-machine-808`, `drum-machine-crisp`):** Zero-download synthesizers implementing bridged-T sine kicks, 2:1 snare bodies, TR-808 6-oscillator inharmonic square metallic hi-hat/ride banks (`205.3..800.0 Hz`), and snappy 909-inspired transients.
+- **Electro 909 (`drum-machine-crisp`, default at `75%` volume) & Classic 808 (`drum-machine-808`):** Zero-download pure Web Audio synthesizers implementing bridged-T sine kicks, 2:1 snare bodies, TR-808 6-oscillator inharmonic square metallic hi-hat/ride banks (`205.3..800.0 Hz`), and snappy 909-inspired transients.
+- **Lo-Fi Kit (`lofi-kit`, `31 KB`, `DRUM_SAMPLES_VERSION = '2'`):** Dry, warm chill-hop study-beat one-shots layered from CC0 1.0 close/muted stems across `Virtuosity Drums`, `Karoryfer Swirly Drums`, and `SFZ Instruments Body Percussion`. Offline processing in `scripts/process_samples.py` (`lofi-chillhop-drums` pipeline) pitches stems down `-1.5` to `-2.5` semitones (`asetrate` + `aresample`), applies `2-pole` low-pass rolloff (`950-4800 Hz`) and `tanh` tape saturation, and shapes tight exponential decays (`0.105-0.27s` on core kit pieces).
+- **Acoustic Kit (`acoustic-kit`, `50 KB`):** 12 one-shot pieces (`kick`, `snare`, `snare-ghost`, `rim`, `hihat-closed`, `hihat-closed-alt`, `hihat-open`, `hihat-pedal`, `ride`, `tom-high`, `tom-low`, `shaker`) derived from CC0 1.0 `Virtuosity Drums` (`kickmic` + `oh` blends, `snaremic` + `oh` blends, and `perc/close/shaker`), aligned to a `1 ms` phase-coherent pre-roll and tightly trimmed (`0.38s` kick envelope so bass inversions remain clear).
 
 ### 2.5 Sample Commands & Checklist
 

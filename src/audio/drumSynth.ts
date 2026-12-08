@@ -11,27 +11,27 @@ export interface DrumKitPresetMeta {
 
 export const DRUM_KIT_PRESETS: readonly DrumKitPresetMeta[] = [
   {
+    id: 'drum-machine-crisp',
+    label: 'Electro 909',
+    subtitle: 'Punchy crisp studio machine',
+    sampled: false,
+  },
+  {
+    id: 'lofi-kit',
+    label: 'Lo-Fi Kit',
+    subtitle: 'Dusty chill-hop study drums',
+    sampled: true,
+  },
+  {
     id: 'acoustic-kit',
     label: 'Acoustic Kit',
     subtitle: 'Studio close & room mics',
     sampled: true,
   },
   {
-    id: 'lofi-kit',
-    label: 'Lo-Fi Kit',
-    subtitle: 'Warm vintage tape drums',
-    sampled: true,
-  },
-  {
     id: 'drum-machine-808',
     label: 'Classic 808',
     subtitle: 'Warm analog drum machine',
-    sampled: false,
-  },
-  {
-    id: 'drum-machine-crisp',
-    label: 'Electro 909',
-    subtitle: 'Punchy crisp studio machine',
     sampled: false,
   },
 ];

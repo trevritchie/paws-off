@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """
-Acoustic Instrument & SATB Choir Sample Processing Pipeline for Paws Off.
+Acoustic Instrument, SATB Choir & Drum Sample Processing Pipeline for Paws Off.
 
-Documents and reproduces the three offline audio-processing pipelines used to
-build all 16 sampled instrument packs (20 FluidR3_GM SATB choir MP3s in
-public/choir/ and 164 multi-sample acoustic MP3s across 15 instrument packs in
-public/samples/):
+Documents and reproduces the offline audio-processing pipelines used to
+build all 18 sampled packs (20 FluidR3_GM SATB choir MP3s in public/choir/,
+164 multi-sample acoustic MP3s across 15 instrument packs in public/samples/,
+and 24 CC0 one-shot drum MP3s across 2 drum kits in public/drums/):
 
-1. choir           : FluidR3_GM Ooh/Ahh -> 0.65s crossfade splice (4.8s), register-tilted -18 LUFS
-2. remote-acoustic : Salamander / VSCO 2 CE / FluidR3_GM -> struck or 0.65s spliced sustain
-3. movemental      : Local tonejs-instruments packs -> adaptive crossfade loop or decaying trim
+1. choir             : FluidR3_GM Ooh/Ahh -> 0.65s crossfade splice (4.8s), register-tilted -18 LUFS
+2. remote-acoustic   : Salamander / VSCO 2 CE / FluidR3_GM -> struck or 0.65s spliced sustain
+3. movemental        : Local tonejs-instruments packs -> adaptive crossfade loop or decaying trim
+4. virtuosity-drums  : CC0 Virtuosity Drums close+OH blends -> tight aligned one-shots
+5. lofi-chillhop-drums: CC0 Virtuosity/Swirly/Body Perc stems -> pitch-down, LPF, tanh tape sat, tight decay
 
 Usage examples:
     python3 scripts/process_samples.py --verify
     python3 scripts/process_samples.py --list
     python3 scripts/process_samples.py --pack grand-piano
+    python3 scripts/process_samples.py --pack lofi-kit
     python3 scripts/process_samples.py --pack chamber-cello --src-root ../Movemental/public/samples
 """
 
@@ -38,8 +41,20 @@ DEFAULT_SRC_ROOT = REPO_ROOT.parent / "Movemental" / "public" / "samples"
 VIRTUOSITY_RAW_BASE = (
     "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples"
 )
+SWIRLY_RAW_BASE = (
+    "https://raw.githubusercontent.com/sfzinstruments/karoryfer.swirly-drums/main/Samples"
+)
+BODY_PERC_RAW_BASE = (
+    "https://raw.githubusercontent.com/sfzinstruments/body_percussion/main/Samples"
+)
 
 SR = 44100
+
+
+def pitch_af(semitones: float) -> str:
+    """Shift sample pitch via sample-rate scaling like an SP-404 / MPC sampler."""
+    ratio = 2.0 ** (semitones / 12.0)
+    return f"asetrate={SR}*{ratio:.6f},aresample={SR}"
 
 STANDARD_10_MIDI_NAMES: list[tuple[int, str]] = [
     (40, "E2"),
@@ -475,114 +490,209 @@ DRUM_KIT_PACKS: dict[str, dict[str, Any]] = {
         },
     },
     "lofi-kit": {
-        "pipeline": "virtuosity-drums",
+        "pipeline": "lofi-chillhop-drums",
         "pieces": {
             "kick": {
-                "stems": [(1.0, "lofi/kick/lofi_kick_snon_vl3_rr1.flac")],
-                "af": "highpass=f=50,lowpass=f=5200",
-                "max_dur": 0.36,
-                "measure_window_sec": 0.20,
-                "target_lufs": -16.8,
+                "stems": [
+                    (0.78, "kickmic/kick/kickmic_kick_snoff_vl3_rr1.flac", 0.0),
+                    (0.34, f"{SWIRLY_RAW_BASE}/marching_kick/marching_kick_vl10_rr1_reso.wav", 0.0),
+                ],
+                "af": (
+                    f"{pitch_af(-2.5)},highpass=f=38,"
+                    "equalizer=f=68:t=q:w=1.0:g=3.5,"
+                    "equalizer=f=260:t=q:w=1.1:g=-5.5,"
+                    "lowpass=f=950:p=2"
+                ),
+                "independent_stem_align": True,
+                "tape_drive": 1.75,
+                "hold_sec": 0.055,
+                "tau_sec": 0.09,
+                "max_dur": 0.27,
+                "measure_window_sec": 0.14,
+                "target_lufs": -14.2,
                 "peak_ceil": 0.88,
-                "fade_out_sec": 0.08,
+                "fade_out_sec": 0.09,
             },
             "snare": {
-                "stems": [(1.0, "lofi/snare/lofi_snare_center_vl28.flac")],
-                "af": "highpass=f=95,lowpass=f=5500",
-                "max_dur": 0.48,
-                "measure_window_sec": 0.20,
+                "stems": [
+                    (0.78, "snaremic/snare/snaremic_snare_muted_vl16.flac", 0.0),
+                    (0.30, f"{SWIRLY_RAW_BASE}/snare_main/snare_hit_vl10_rr1_top.wav", 0.0),
+                    (0.12, f"{BODY_PERC_RAW_BASE}/body/fingerclap_vl2_rr1.wav", 0.004),
+                ],
+                "af": (
+                    f"{pitch_af(-1.8)},highpass=f=105,"
+                    "equalizer=f=185:t=q:w=1.0:g=2.8,"
+                    "equalizer=f=900:t=q:w=1.2:g=-2.5,"
+                    "equalizer=f=2300:t=q:w=1.1:g=-2.0,"
+                    "lowpass=f=3100:p=2"
+                ),
+                "independent_stem_align": True,
+                "tape_drive": 1.65,
+                "hold_sec": 0.038,
+                "tau_sec": 0.09,
+                "max_dur": 0.23,
+                "measure_window_sec": 0.14,
                 "target_lufs": -17.2,
-                "peak_ceil": 0.88,
-                "fade_out_sec": 0.12,
+                "peak_ceil": 0.86,
+                "fade_out_sec": 0.08,
             },
             "snare-ghost": {
-                "stems": [(1.0, "lofi/snare/lofi_snare_offcenter_vl11.flac")],
-                "af": "highpass=f=110,lowpass=f=5200",
-                "max_dur": 0.34,
-                "measure_window_sec": 0.16,
-                "target_lufs": -18.8,
-                "peak_ceil": 0.85,
-                "fade_out_sec": 0.10,
+                "stems": [
+                    (0.68, "snaremic/snare/snaremic_snare_muted_vl6.flac", 0.0),
+                    (0.36, f"{SWIRLY_RAW_BASE}/snare_edge/snare_edge_vl10_rr1_top.wav", 0.0),
+                ],
+                "af": f"{pitch_af(-1.8)},highpass=f=125,lowpass=f=2800:p=2",
+                "independent_stem_align": True,
+                "tape_drive": 1.35,
+                "hold_sec": 0.025,
+                "tau_sec": 0.06,
+                "max_dur": 0.15,
+                "measure_window_sec": 0.10,
+                "target_lufs": -19.2,
+                "peak_ceil": 0.82,
+                "fade_out_sec": 0.06,
             },
             "rim": {
-                "stems": [(1.0, "lofi/snare/lofi_snare_crossstick_vl12.flac")],
-                "af": "highpass=f=160,lowpass=f=5200",
-                "max_dur": 0.26,
-                "measure_window_sec": 0.10,
+                "stems": [
+                    (0.90, "snaremic/snare/snaremic_snare_crossstick_vl12.flac", 0.0),
+                    (0.10, f"{BODY_PERC_RAW_BASE}/body/fingerclap_vl2_rr1.wav", 0.003),
+                ],
+                "af": (
+                    f"{pitch_af(-1.8)},highpass=f=150,"
+                    "equalizer=f=400:t=q:w=1.0:g=2.2,"
+                    "lowpass=f=2800:p=2"
+                ),
+                "independent_stem_align": True,
+                "tape_drive": 1.45,
+                "hold_sec": 0.02,
+                "tau_sec": 0.062,
+                "max_dur": 0.17,
+                "measure_window_sec": 0.08,
                 "target_lufs": -17.8,
-                "peak_ceil": 0.86,
+                "peak_ceil": 0.84,
                 "fade_out_sec": 0.06,
             },
             "hihat-closed": {
-                "stems": [(1.0, "lofi/hh/lofi_hh_closed_vl2_rr1.flac")],
-                "af": "highpass=f=320,lowpass=f=6000",
-                "max_dur": 0.20,
-                "measure_window_sec": 0.08,
-                "target_lufs": -19.5,
-                "peak_ceil": 0.82,
-                "fade_out_sec": 0.06,
+                "stems": [(1.0, f"{SWIRLY_RAW_BASE}/hat_tight/hh_tight_vl10_rr1.wav", 0.0)],
+                "af": (
+                    f"{pitch_af(-1.8)},highpass=f=520,"
+                    "equalizer=f=2600:t=q:w=1.1:g=-2.5,"
+                    "lowpass=f=4700:p=2"
+                ),
+                "independent_stem_align": True,
+                "tape_drive": 1.30,
+                "hold_sec": 0.015,
+                "tau_sec": 0.038,
+                "max_dur": 0.105,
+                "measure_window_sec": 0.055,
+                "target_lufs": -20.2,
+                "peak_ceil": 0.78,
+                "fade_out_sec": 0.04,
             },
             "hihat-closed-alt": {
-                "stems": [(1.0, "lofi/hh/lofi_hh_closed_vl2_rr2.flac")],
-                "af": "highpass=f=320,lowpass=f=6000",
-                "max_dur": 0.20,
-                "measure_window_sec": 0.08,
-                "target_lufs": -19.5,
-                "peak_ceil": 0.82,
-                "fade_out_sec": 0.06,
+                "stems": [(1.0, f"{SWIRLY_RAW_BASE}/hat_tight/hh_tight_vl10_rr2.wav", 0.0)],
+                "af": (
+                    f"{pitch_af(-1.8)},highpass=f=520,"
+                    "equalizer=f=2600:t=q:w=1.1:g=-2.5,"
+                    "lowpass=f=4500:p=2"
+                ),
+                "independent_stem_align": True,
+                "tape_drive": 1.30,
+                "hold_sec": 0.015,
+                "tau_sec": 0.036,
+                "max_dur": 0.105,
+                "measure_window_sec": 0.055,
+                "target_lufs": -20.5,
+                "peak_ceil": 0.78,
+                "fade_out_sec": 0.04,
             },
             "hihat-open": {
-                "stems": [(1.0, "lofi/hh/lofi_hh_half_vl2_rr1.flac")],
-                "af": "highpass=f=300,lowpass=f=6200",
-                "max_dur": 0.70,
-                "measure_window_sec": 0.24,
-                "target_lufs": -19.2,
-                "peak_ceil": 0.82,
-                "fade_out_sec": 0.18,
+                "stems": [(1.0, "oh/hh/oh_hh_half_vl1_rr1.flac", 0.0)],
+                "af": (
+                    f"{pitch_af(-2.0)},highpass=f=460,"
+                    "equalizer=f=2000:t=q:w=1.0:g=-3.0,"
+                    "lowpass=f=4800:p=2"
+                ),
+                "independent_stem_align": True,
+                "tape_drive": 1.25,
+                "hold_sec": 0.055,
+                "tau_sec": 0.145,
+                "max_dur": 0.40,
+                "measure_window_sec": 0.17,
+                "target_lufs": -20.2,
+                "peak_ceil": 0.78,
+                "fade_out_sec": 0.13,
             },
             "hihat-pedal": {
-                "stems": [(1.0, "lofi/hh/lofi_hh_pedal_vl2_rr1.flac")],
-                "af": "highpass=f=300,lowpass=f=5800",
-                "max_dur": 0.20,
-                "measure_window_sec": 0.09,
-                "target_lufs": -19.5,
-                "peak_ceil": 0.82,
-                "fade_out_sec": 0.06,
+                "stems": [(1.0, f"{SWIRLY_RAW_BASE}/hat_foot/hh_foot_vl8_rr1.wav", 0.0)],
+                "af": f"{pitch_af(-1.8)},highpass=f=420,lowpass=f=4400:p=2",
+                "independent_stem_align": True,
+                "tape_drive": 1.25,
+                "hold_sec": 0.02,
+                "tau_sec": 0.045,
+                "max_dur": 0.125,
+                "measure_window_sec": 0.065,
+                "target_lufs": -20.2,
+                "peak_ceil": 0.78,
+                "fade_out_sec": 0.045,
             },
             "ride": {
-                "stems": [(1.0, "lofi/ride/lofi_ride_ride_vl2_rr1.flac")],
-                "af": "highpass=f=280,lowpass=f=6000",
-                "max_dur": 1.00,
-                "measure_window_sec": 0.28,
-                "target_lufs": -19.2,
-                "peak_ceil": 0.82,
-                "fade_out_sec": 0.20,
+                "stems": [(1.0, f"{SWIRLY_RAW_BASE}/ride/ride_vl10_rr1.wav", 0.0)],
+                "af": (
+                    f"{pitch_af(-1.8)},highpass=f=360,"
+                    "equalizer=f=2200:t=q:w=1.0:g=-2.0,"
+                    "lowpass=f=4500:p=2"
+                ),
+                "independent_stem_align": True,
+                "tape_drive": 1.20,
+                "hold_sec": 0.10,
+                "tau_sec": 0.27,
+                "max_dur": 0.68,
+                "measure_window_sec": 0.22,
+                "target_lufs": -19.8,
+                "peak_ceil": 0.78,
+                "fade_out_sec": 0.22,
             },
             "tom-high": {
-                "stems": [(1.0, "lofi/htom/lofi_htom_center_vl11.flac")],
-                "af": "highpass=f=70,lowpass=f=5200",
-                "max_dur": 0.62,
-                "measure_window_sec": 0.22,
+                "stems": [(1.0, f"{SWIRLY_RAW_BASE}/tom_mhi/tom_mhi_vl10_rr1.wav", 0.0)],
+                "af": f"{pitch_af(-2.0)},highpass=f=75,lowpass=f=2200:p=2",
+                "independent_stem_align": True,
+                "tape_drive": 1.45,
+                "hold_sec": 0.05,
+                "tau_sec": 0.13,
+                "max_dur": 0.34,
+                "measure_window_sec": 0.16,
                 "target_lufs": -18.2,
-                "peak_ceil": 0.86,
-                "fade_out_sec": 0.18,
+                "peak_ceil": 0.85,
+                "fade_out_sec": 0.12,
             },
             "tom-low": {
-                "stems": [(1.0, "lofi/ltom/lofi_ltom_center_vl11.flac")],
-                "af": "highpass=f=55,lowpass=f=4800",
-                "max_dur": 0.75,
-                "measure_window_sec": 0.24,
+                "stems": [
+                    (0.75, f"{SWIRLY_RAW_BASE}/tom_floor/tom_floor_vl10_rr1.wav", 0.0),
+                    (0.35, "oh/ltom/oh_ltom_muted_vl12.flac", 0.0),
+                ],
+                "af": f"{pitch_af(-2.0)},highpass=f=55,lowpass=f=1800:p=2",
+                "independent_stem_align": True,
+                "tape_drive": 1.45,
+                "hold_sec": 0.06,
+                "tau_sec": 0.16,
+                "max_dur": 0.42,
+                "measure_window_sec": 0.18,
                 "target_lufs": -18.2,
-                "peak_ceil": 0.86,
-                "fade_out_sec": 0.20,
+                "peak_ceil": 0.85,
+                "fade_out_sec": 0.14,
             },
             "shaker": {
-                "stems": [(1.0, "perc/close/shaker/LShaker_Shake1D_rr2_Close.wav")],
-                "af": "highpass=f=300,lowpass=f=5200",
-                "max_dur": 0.20,
-                "measure_window_sec": 0.09,
-                "target_lufs": -20.2,
-                "peak_ceil": 0.80,
+                "stems": [(1.0, "perc/close/shaker/LShaker_Shake1D_rr2_Close.wav", 0.0)],
+                "af": f"{pitch_af(-2.0)},highpass=f=500,lowpass=f=4200:p=2",
+                "independent_stem_align": True,
+                "tape_drive": 1.20,
+                "hold_sec": 0.02,
+                "tau_sec": 0.055,
+                "max_dur": 0.15,
+                "measure_window_sec": 0.08,
+                "target_lufs": -20.5,
+                "peak_ceil": 0.78,
                 "fade_out_sec": 0.06,
             },
         },
@@ -679,7 +789,7 @@ def encode_mp3(samples: list[float], out_mp3: str, bitrate: str = "64k") -> None
 def apply_cosine_fades(samples: list[float], fade_in_sec: float, fade_out_sec: float) -> list[float]:
     out = list(samples)
     fi = min(int(fade_in_sec * SR), len(out) // 4)
-    fo = min(int(fade_out_sec * SR), len(out) // 3)
+    fo = min(int(fade_out_sec * SR), len(out) // 2)
     for i in range(fi):
         out[i] *= 0.5 * (1.0 - math.cos(math.pi * i / fi))
     for i in range(fo):
@@ -843,28 +953,90 @@ def make_decaying(samples: list[float], max_dur: float) -> list[float]:
     return out
 
 
+def trim_drum_stem(samples: list[float], ratio: float = 0.018) -> list[float]:
+    """Trim leading silence relative to each stem peak so cross-kit layers align."""
+    pk = max((abs(x) for x in samples), default=0.0)
+    if pk < 1e-6:
+        return samples
+    thresh = pk * ratio
+    i = 0
+    while i < len(samples) and abs(samples[i]) < thresh:
+        i += 1
+    return samples[max(0, i - int(0.001 * SR)) :]
+
+
+def apply_exp_decay(samples: list[float], hold_sec: float, tau_sec: float) -> list[float]:
+    """Shape a dry MPC-style exponential decay tail after a short hold window."""
+    hold_n = int(hold_sec * SR)
+    out = list(samples)
+    for i in range(hold_n, len(out)):
+        t = (i - hold_n) / SR
+        out[i] *= math.exp(-t / tau_sec)
+    return out
+
+
+def apply_tape_sat(samples: list[float], drive: float) -> list[float]:
+    """Apply peak-preserving soft tanh tape saturation."""
+    if drive <= 0:
+        return samples
+    pk = max((abs(x) for x in samples), default=1e-6)
+    norm = 1.0 / max(pk, 1e-6)
+    denom = math.tanh(drive)
+    return [math.tanh(x * norm * drive) / denom * pk for x in samples]
+
+
 def process_drum_piece(
-    raw_stems: list[tuple[float, str]],
+    raw_stems: list[tuple[float, str] | tuple[float, str, float]],
     out_mp3: str,
     cfg: dict[str, Any],
 ) -> tuple[float, int]:
-    decoded = [(w, decode_mono(path, cfg["af"])) for w, path in raw_stems]
-    primary = decoded[0][1]
-    peak_raw = max((abs(x) for x in primary), default=0.0)
-    thresh = max(1e-5, peak_raw * 0.015)
-    first = 0
-    while first < len(primary) and abs(primary[first]) < thresh:
-        first += 1
-    start_idx = max(0, first - int(0.001 * SR))
-    max_n = min(
-        int(cfg["max_dur"] * SR),
-        max(len(s) - start_idx for _, s in decoded),
-    )
-    blended = [0.0] * max(1, max_n)
-    for w, stem in decoded:
-        limit = min(len(blended), max(0, len(stem) - start_idx))
-        for i in range(limit):
-            blended[i] += w * stem[start_idx + i]
+    decoded: list[tuple[float, list[float], float]] = []
+    for spec in raw_stems:
+        if len(spec) == 3:
+            w, path, delay_sec = spec
+        else:
+            w, path = spec
+            delay_sec = 0.0
+        decoded.append((w, decode_mono(path, cfg["af"]), delay_sec))
+
+    if cfg.get("independent_stem_align"):
+        stems: list[tuple[float, list[float], int]] = []
+        for w, s, delay_sec in decoded:
+            trimmed = trim_drum_stem(s)
+            pk = max((abs(x) for x in trimmed), default=1e-6)
+            norm = [x / max(pk, 1e-6) for x in trimmed]
+            stems.append((w, norm, int(delay_sec * SR)))
+        max_n = min(
+            int(cfg["max_dur"] * SR),
+            max(len(s) + d for _, s, d in stems),
+        )
+        blended = [0.0] * max(1, max_n)
+        for w, s, d in stems:
+            limit = min(len(blended) - d, len(s))
+            for i in range(max(0, limit)):
+                blended[d + i] += w * s[i]
+    else:
+        primary = decoded[0][1]
+        peak_raw = max((abs(x) for x in primary), default=0.0)
+        thresh = max(1e-5, peak_raw * 0.015)
+        first = 0
+        while first < len(primary) and abs(primary[first]) < thresh:
+            first += 1
+        start_idx = max(0, first - int(0.001 * SR))
+        max_n = min(
+            int(cfg["max_dur"] * SR),
+            max(len(s) - start_idx for _, s, _ in decoded),
+        )
+        blended = [0.0] * max(1, max_n)
+        for w, stem, _ in decoded:
+            limit = min(len(blended), max(0, len(stem) - start_idx))
+            for i in range(limit):
+                blended[i] += w * stem[start_idx + i]
+
+    if cfg.get("tau_sec"):
+        blended = apply_exp_decay(blended, cfg.get("hold_sec", 0.04), cfg["tau_sec"])
+    if cfg.get("tape_drive"):
+        blended = apply_tape_sat(blended, cfg["tape_drive"])
 
     mw = min(len(blended), int(cfg["measure_window_sec"] * SR))
     lufs = k_weight_lufs(blended[:mw])
@@ -965,16 +1137,24 @@ def build_pack(pack_id: str, src_root: Path) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cache: dict[str, str] = {}
             for piece, pcfg in cfg["pieces"].items():
-                raw_stems: list[tuple[float, str]] = []
-                for idx, (weight, rel_path) in enumerate(pcfg["stems"]):
-                    if rel_path not in cache:
-                        ext = ".wav" if rel_path.endswith(".wav") else ".flac"
+                raw_stems: list[tuple[float, str, float]] = []
+                for idx, stem_spec in enumerate(pcfg["stems"]):
+                    if len(stem_spec) == 3:
+                        weight, src_path, delay_sec = stem_spec
+                    else:
+                        weight, src_path = stem_spec
+                        delay_sec = 0.0
+                    url = (
+                        src_path
+                        if src_path.startswith("https://")
+                        else f"{VIRTUOSITY_RAW_BASE}/{src_path}"
+                    )
+                    if url not in cache:
+                        ext = Path(url).suffix or ".wav"
                         raw_path = os.path.join(tmp, f"{pack_id}-{piece}-{idx}{ext}")
-                        urllib.request.urlretrieve(
-                            f"{VIRTUOSITY_RAW_BASE}/{rel_path}", raw_path
-                        )
-                        cache[rel_path] = raw_path
-                    raw_stems.append((weight, cache[rel_path]))
+                        urllib.request.urlretrieve(url, raw_path)
+                        cache[url] = raw_path
+                    raw_stems.append((weight, cache[url], delay_sec))
                 out = str(out_dir / f"{piece}.mp3")
                 _, sz = process_drum_piece(raw_stems, out, pcfg)
                 total_bytes += sz
