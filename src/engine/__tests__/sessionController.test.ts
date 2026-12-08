@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DroneEngine } from '../../audio/drone';
 import type { ChordVoiceHandle, SynthEngine } from '../../audio/synth';
 import type { ScheduledNote } from '../../music/arrangement';
+import type { ScheduledDrumHit } from '../../music/drums';
 import {
   DEFAULT_SETTINGS,
   type AmbienceMode,
   type AudioOutputProfile,
   type DroneOctave,
+  type DrumKitId,
   type PitchClass,
   type SessionSettings,
   type TimbreId,
@@ -27,6 +29,13 @@ interface RecordedChord {
   duckedWhenStarted: boolean;
 }
 
+interface RecordedDrumBar {
+  hits: readonly ScheduledDrumHit[];
+  startTime: number;
+  kit: DrumKitId;
+  releasedAt: number | null;
+}
+
 class FakeSynth implements SynthEngine {
   currentTime = 0;
   ducked = false;
@@ -38,10 +47,12 @@ class FakeSynth implements SynthEngine {
   }[] = [];
   chordVolume = 0.75;
   melodyVolume = 0.5;
+  drumVolume = 0.5;
   voiceVolume = 0.65;
   ambience: AmbienceMode = 'warm-room';
   outputProfile: AudioOutputProfile = 'auto';
   chords: RecordedChord[] = [];
+  drumBars: RecordedDrumBar[] = [];
   releaseAllCount = 0;
   private stateListeners = new Set<(s: string) => void>();
 
@@ -105,6 +116,31 @@ class FakeSynth implements SynthEngine {
 
   setVoiceVolume(volume: number): void {
     this.voiceVolume = volume;
+  }
+
+  setDrumVolume(volume: number): void {
+    this.drumVolume = volume;
+  }
+
+  playDrumBar(
+    hits: readonly ScheduledDrumHit[],
+    startTime: number,
+    kit: DrumKitId,
+  ): ChordVoiceHandle {
+    const entry: RecordedDrumBar = {
+      hits,
+      startTime,
+      kit,
+      releasedAt: null,
+    };
+    this.drumBars.push(entry);
+    return {
+      release: (atTime: number) => {
+        if (entry.releasedAt === null) {
+          entry.releasedAt = atTime;
+        }
+      },
+    };
   }
 
   setAmbience(mode: AmbienceMode): void {
@@ -1193,5 +1229,80 @@ describe('SessionController state machine & scheduler', () => {
     expect(pocket.metadataTitles[pocket.metadataTitles.length - 1]).toBe(
       fullAnswerTitle,
     );
+  });
+
+  it('schedules identical drum grooves on Pass 1, Pass 2, and Post-Answer Replay while keeping orientation and answer reveal muted', () => {
+    const { controller, synth, announcer, clock } = createHarness({
+      allowedChords: ['I', 'IV', 'V'],
+      progressionLength: 3,
+      questionRepeats: 2,
+      repeatPauseSec: 0.4,
+      bpm: 120,
+      keyMode: 'fixed',
+      fixedKey: 0,
+      keyOrientation: 'cadence',
+      drumsEnabled: true,
+      drumStyle: 'pop-rock',
+      drumKit: 'drum-machine-808',
+      drumVolume: 0.6,
+      playChordsBehindAnswer: true,
+      playFinalReplayAfterAnswer: true,
+    });
+
+    controller.start();
+    expect(synth.drumVolume).toBe(0.6);
+
+    // Orienting cadence plays 4 chords with zero drum bars
+    announcer.finishLatest();
+    advanceAndTick(synth, clock, 3.3);
+    expect(synth.chords).toHaveLength(4);
+    expect(synth.drumBars).toHaveLength(0);
+
+    // Question Pass 1 plays 3 bars with drums
+    advanceAndTick(synth, clock, 6.1);
+    expect(synth.drumBars).toHaveLength(3);
+    const pass1Drums = synth.drumBars.slice(0, 3).map((b) => b.hits);
+    expect(synth.drumBars[0].kit).toBe('drum-machine-808');
+
+    // Question Pass 2 plays identical drum groove
+    advanceAndTick(synth, clock, 6.6);
+    expect(synth.drumBars).toHaveLength(6);
+    const pass2Drums = synth.drumBars.slice(3, 6).map((b) => b.hits);
+    expect(pass2Drums).toEqual(pass1Drums);
+
+    // Answer reveal keeps drums silent
+    advanceAndTick(synth, clock, 1.0);
+    expect(controller.getSnapshot().phase).toBe('answer_revealing');
+    expect(synth.drumBars).toHaveLength(6);
+
+    for (let i = 0; i < 3; i++) {
+      announcer.finishLatest();
+      advanceAndTick(synth, clock, 2.05);
+    }
+    expect(synth.drumBars).toHaveLength(6);
+
+    // Post-answer replay brings back exact same 3 drum bars
+    advanceAndTick(synth, clock, 6.2);
+    expect(synth.drumBars).toHaveLength(9);
+    const replayDrums = synth.drumBars.slice(6, 9).map((b) => b.hits);
+    expect(replayDrums).toEqual(pass1Drums);
+  });
+
+  it('auditions a 1-bar drum groove while idle and skips drum preview while running', () => {
+    const { controller, synth } = createHarness({
+      drumsEnabled: false,
+      drumStyle: 'bossa-latin',
+      drumKit: 'drum-machine-crisp',
+    });
+
+    controller.previewDrumKit('drum-machine-808', 'jazz-swing');
+    expect(synth.drumBars).toHaveLength(1);
+    expect(synth.drumBars[0].kit).toBe('drum-machine-808');
+    expect(synth.drumBars[0].hits.some((h) => h.piece === 'ride')).toBe(true);
+
+    controller.start();
+    const countOnStart = synth.drumBars.length;
+    controller.previewDrumKit('drum-machine-crisp', 'pop-rock');
+    expect(synth.drumBars).toHaveLength(countOnStart);
   });
 });

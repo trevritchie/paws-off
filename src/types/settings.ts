@@ -80,6 +80,19 @@ export type ScaleDegree = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type DroneOctave = -1 | 0 | 1 | 2;
 export type HalfDimNaming = 'half-diminished' | 'minor-seven-flat-five';
 export type VoiceSource = 'recorded' | 'speech-synthesis';
+export type DrumKitId =
+  | 'acoustic-kit'
+  | 'lofi-kit'
+  | 'drum-machine-808'
+  | 'drum-machine-crisp';
+export type DrumStyle =
+  | 'auto'
+  | 'pop-rock'
+  | 'lofi-chill'
+  | 'jazz-swing'
+  | 'bossa-latin'
+  | 'funk-pocket'
+  | 'half-time';
 
 export interface SessionSettings {
   allowedChords: DiatonicChordId[];
@@ -95,6 +108,10 @@ export interface SessionSettings {
   melodyAllowTensions: boolean;
   melodyVolume: number;
   melodyTimbre: TimbreId;
+  drumsEnabled: boolean;
+  drumStyle: DrumStyle;
+  drumKit: DrumKitId;
+  drumVolume: number;
   bpm: number;
   progressionLength: number;
   questionRepeats: number;
@@ -195,6 +212,10 @@ export const DEFAULT_SETTINGS: SessionSettings = {
   melodyAllowTensions: false,
   melodyVolume: 0.5,
   melodyTimbre: 'grand-piano',
+  drumsEnabled: false,
+  drumStyle: 'auto',
+  drumKit: 'acoustic-kit',
+  drumVolume: 0.5,
   bpm: 120,
   progressionLength: 4,
   questionRepeats: 2,
@@ -437,6 +458,25 @@ export function sanitizeSettings(raw: unknown): SessionSettings {
       ? obj.voiceSource
       : DEFAULT_SETTINGS.voiceSource;
 
+  const drumStyle: DrumStyle =
+    obj.drumStyle === 'auto' ||
+    obj.drumStyle === 'pop-rock' ||
+    obj.drumStyle === 'lofi-chill' ||
+    obj.drumStyle === 'jazz-swing' ||
+    obj.drumStyle === 'bossa-latin' ||
+    obj.drumStyle === 'funk-pocket' ||
+    obj.drumStyle === 'half-time'
+      ? obj.drumStyle
+      : DEFAULT_SETTINGS.drumStyle;
+
+  const drumKit: DrumKitId =
+    obj.drumKit === 'acoustic-kit' ||
+    obj.drumKit === 'lofi-kit' ||
+    obj.drumKit === 'drum-machine-808' ||
+    obj.drumKit === 'drum-machine-crisp'
+      ? obj.drumKit
+      : DEFAULT_SETTINGS.drumKit;
+
   const hasCalibratedVolumes =
     obj.volumeCalibrationVersion === VOLUME_CALIBRATION_VERSION;
 
@@ -474,6 +514,18 @@ export function sanitizeSettings(raw: unknown): SessionSettings {
       DEFAULT_SETTINGS.melodyVolume,
     ),
     melodyTimbre,
+    drumsEnabled:
+      typeof obj.drumsEnabled === 'boolean'
+        ? obj.drumsEnabled
+        : DEFAULT_SETTINGS.drumsEnabled,
+    drumStyle,
+    drumKit,
+    drumVolume: clampNumber(
+      obj.drumVolume,
+      0,
+      1,
+      DEFAULT_SETTINGS.drumVolume,
+    ),
     bpm: clampInt(obj.bpm, 60, 240, DEFAULT_SETTINGS.bpm),
     progressionLength: clampInt(
       obj.progressionLength,

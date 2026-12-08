@@ -23,6 +23,12 @@ import {
   findNearestChoirAnchor,
   getChoirSampleUrl,
 } from '../choirSamples';
+import {
+  ALL_DRUM_PIECES,
+  DrumSampleBank,
+  getDrumSampleUrl,
+} from '../drumSampleBank';
+import { DRUM_KIT_PRESETS } from '../drumSynth';
 import { formatDroneNoteName, pitchClassToDroneMidi } from '../drone';
 import { INSTRUMENT_PRESETS } from '../instruments';
 import { computeVoicePan } from '../instruments/types';
@@ -59,6 +65,7 @@ import {
 import {
   chordSliderToGain,
   droneSliderToGain,
+  drumSliderToGain,
   melodySliderToGain,
   voiceSliderToGain,
 } from '../volume';
@@ -1132,6 +1139,241 @@ describe('meditative instruments & ambience', () => {
       });
     }
   });
+
+  it('calibrates drum volume, sanitizes drum settings, and lazy-loads CC0 drum kit samples', async () => {
+    expect(drumSliderToGain(0)).toBe(0);
+    expect(drumSliderToGain(0.5)).toBeCloseTo(0.38, 1);
+    expect(drumSliderToGain(1.0)).toBeCloseTo(1.32, 2);
+
+    expect(DRUM_KIT_PRESETS).toHaveLength(4);
+    expect(ALL_DRUM_PIECES).toHaveLength(12);
+
+    const fresh = sanitizeSettings({});
+    expect(fresh.drumsEnabled).toBe(false);
+    expect(fresh.drumStyle).toBe('auto');
+    expect(fresh.drumKit).toBe('acoustic-kit');
+    expect(fresh.drumVolume).toBe(0.5);
+
+    const custom = sanitizeSettings({
+      drumsEnabled: true,
+      drumStyle: 'jazz-swing',
+      drumKit: 'drum-machine-808',
+      drumVolume: 2.5,
+    });
+    expect(custom.drumsEnabled).toBe(true);
+    expect(custom.drumStyle).toBe('jazz-swing');
+    expect(custom.drumKit).toBe('drum-machine-808');
+    expect(custom.drumVolume).toBe(1);
+
+    const invalid = sanitizeSettings({
+      drumStyle: 'unknown-style',
+      drumKit: 'unknown-kit',
+      drumVolume: -1,
+    });
+    expect(invalid.drumStyle).toBe('auto');
+    expect(invalid.drumKit).toBe('acoustic-kit');
+    expect(invalid.drumVolume).toBe(0);
+
+    expect(getDrumSampleUrl('acoustic-kit', 'kick')).toMatch(
+      /drums\/acoustic-kit\/kick\.mp3\?v=\d+$/,
+    );
+
+    const fakeBuf = { duration: 0.35 } as AudioBuffer;
+    const fakeCtx = {
+      decodeAudioData: vi.fn().mockResolvedValue(fakeBuf),
+    } as unknown as AudioContext;
+    const fetcher = vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(16),
+    }) as unknown as typeof fetch;
+
+    const bank = new DrumSampleBank(fetcher);
+    expect(bank.isKitLoaded('acoustic-kit')).toBe(false);
+    await bank.preload(fakeCtx, 'acoustic-kit');
+    expect(bank.isKitLoaded('acoustic-kit')).toBe(true);
+    expect(bank.isKitLoaded('lofi-kit')).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(12);
+    expect(bank.getSample('acoustic-kit', 'kick')).toBe(fakeBuf);
+  });
+
+  it('wires PolySynth drumBus, renders 808/909 hits across all 12 pieces, chokes open hats, and cancels cleanly', async () => {
+    const makeParam = (initial = 0) => ({
+      value: initial,
+      setValueAtTime: vi.fn(),
+      setTargetAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+      cancelScheduledValues: vi.fn(),
+    });
+    const createdGains: Array<{
+      gain: ReturnType<typeof makeParam>;
+      connect: ReturnType<typeof vi.fn>;
+    }> = [];
+    const createdOscs: Array<{
+      type: string;
+      start: ReturnType<typeof vi.fn>;
+      stop: ReturnType<typeof vi.fn>;
+    }> = [];
+    const createdBufferSources: Array<{
+      start: ReturnType<typeof vi.fn>;
+      stop: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    class MockDrumAudioContext {
+      currentTime = 2.0;
+      sampleRate = 44100;
+      state = 'running';
+      destination = {};
+      addEventListener = vi.fn();
+      removeEventListener = vi.fn();
+      resume = vi.fn().mockResolvedValue(undefined);
+      close = vi.fn().mockResolvedValue(undefined);
+      createWaveShaper = vi.fn(() => ({
+        curve: null,
+        oversample: 'none',
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createGain = vi.fn(() => {
+        const node = {
+          gain: makeParam(1),
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+        };
+        createdGains.push(node);
+        return node;
+      });
+      createBiquadFilter = vi.fn(() => ({
+        type: 'lowpass',
+        frequency: makeParam(350),
+        Q: makeParam(1),
+        gain: makeParam(0),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createStereoPanner = vi.fn(() => ({
+        pan: makeParam(0),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createOscillator = vi.fn(() => {
+        const node = {
+          type: 'sine',
+          frequency: makeParam(440),
+          detune: makeParam(0),
+          start: vi.fn(),
+          stop: vi.fn(),
+          disconnect: vi.fn(),
+          connect: vi.fn(),
+          onended: null as (() => void) | null,
+        };
+        createdOscs.push(node);
+        return node;
+      });
+      createBufferSource = vi.fn(() => {
+        const node = {
+          buffer: null,
+          playbackRate: makeParam(1),
+          start: vi.fn(),
+          stop: vi.fn(),
+          disconnect: vi.fn(),
+          connect: vi.fn(),
+          onended: null as (() => void) | null,
+        };
+        createdBufferSources.push(node);
+        return node;
+      });
+      createConvolver = vi.fn(() => ({
+        buffer: null,
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createDynamicsCompressor = vi.fn(() => ({
+        threshold: makeParam(-6),
+        knee: makeParam(12),
+        ratio: makeParam(3),
+        attack: makeParam(0.008),
+        release: makeParam(0.18),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createBuffer = vi.fn((ch: number, len: number) => {
+        const channels = Array.from({ length: ch }, () => new Float32Array(len));
+        return {
+          length: len,
+          numberOfChannels: ch,
+          getChannelData: (c: number) => channels[c],
+        };
+      });
+    }
+
+    const originalAudioContext = window.AudioContext;
+    Object.defineProperty(window, 'AudioContext', {
+      value: MockDrumAudioContext,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const synth = new PolySynth();
+      await synth.ensureContext();
+      synth.setDrumVolume(0.5);
+
+      // Render all 12 pieces across both pure synth kits
+      const allPiecesHits = ALL_DRUM_PIECES.map((piece, idx) => ({
+        piece,
+        offsetSec: idx * 0.1,
+        velocity: 0.85,
+        pan: 0,
+      }));
+      const oscBefore = createdOscs.length;
+      const srcBefore = createdBufferSources.length;
+      synth.playDrumBar(allPiecesHits, 2.0, 'drum-machine-808');
+      expect(createdOscs.length).toBeGreaterThan(oscBefore + 20);
+      expect(createdBufferSources.length).toBeGreaterThan(srcBefore);
+      synth.releaseAll();
+
+      synth.playDrumBar(allPiecesHits, 2.0, 'drum-machine-crisp');
+      synth.releaseAll();
+
+      // Open hi-hat followed by closed hi-hat must choke open hat gateGain in 15ms
+      const gainCountBeforeChoke = createdGains.length;
+      synth.playDrumBar(
+        [
+          { piece: 'hihat-open', offsetSec: 0, velocity: 0.65, pan: -0.22 },
+          { piece: 'hihat-closed', offsetSec: 0.25, velocity: 0.55, pan: -0.22 },
+        ],
+        2.5,
+        'drum-machine-808',
+      );
+      const openHatGateGain = createdGains[gainCountBeforeChoke + 1];
+      // Closed hat starts at 2.5 + 0.25 = 2.75
+      expect(openHatGateGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+        0,
+        2.765,
+      );
+
+      // Future hit scheduled after currentTime is silenced immediately at currentTime (no ghost audio)
+      const gainCountBeforeFuture = createdGains.length;
+      synth.playDrumBar(
+        [{ piece: 'kick', offsetSec: 0.9, velocity: 0.9, pan: 0 }],
+        2.0,
+        'drum-machine-crisp',
+      );
+      const futureGateGain = createdGains[gainCountBeforeFuture + 1];
+      synth.releaseAll();
+      expect(futureGateGain.gain.cancelScheduledValues).toHaveBeenCalledWith(2.0);
+      expect(futureGateGain.gain.setValueAtTime).toHaveBeenCalledWith(0, 2.0);
+
+      synth.dispose();
+    } finally {
+      Object.defineProperty(window, 'AudioContext', {
+        value: originalAudioContext,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
 });
 
 describe('mastering chain, studio reverb & expanded wavetable synths', () => {
@@ -1884,6 +2126,241 @@ describe('mastering chain, studio reverb & expanded wavetable synths', () => {
       for (const shaper of createdShapers) {
         expect(shaper.oversample).toBe('4x');
       }
+
+      synth.dispose();
+    } finally {
+      Object.defineProperty(window, 'AudioContext', {
+        value: originalAudioContext,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('calibrates drum volume, sanitizes drum settings, and lazy-loads CC0 drum kit samples', async () => {
+    expect(drumSliderToGain(0)).toBe(0);
+    expect(drumSliderToGain(0.5)).toBeCloseTo(0.38, 1);
+    expect(drumSliderToGain(1.0)).toBeCloseTo(1.32, 2);
+
+    expect(DRUM_KIT_PRESETS).toHaveLength(4);
+    expect(ALL_DRUM_PIECES).toHaveLength(12);
+
+    const fresh = sanitizeSettings({});
+    expect(fresh.drumsEnabled).toBe(false);
+    expect(fresh.drumStyle).toBe('auto');
+    expect(fresh.drumKit).toBe('acoustic-kit');
+    expect(fresh.drumVolume).toBe(0.5);
+
+    const custom = sanitizeSettings({
+      drumsEnabled: true,
+      drumStyle: 'jazz-swing',
+      drumKit: 'drum-machine-808',
+      drumVolume: 2.5,
+    });
+    expect(custom.drumsEnabled).toBe(true);
+    expect(custom.drumStyle).toBe('jazz-swing');
+    expect(custom.drumKit).toBe('drum-machine-808');
+    expect(custom.drumVolume).toBe(1);
+
+    const invalid = sanitizeSettings({
+      drumStyle: 'unknown-style',
+      drumKit: 'unknown-kit',
+      drumVolume: -1,
+    });
+    expect(invalid.drumStyle).toBe('auto');
+    expect(invalid.drumKit).toBe('acoustic-kit');
+    expect(invalid.drumVolume).toBe(0);
+
+    expect(getDrumSampleUrl('acoustic-kit', 'kick')).toMatch(
+      /drums\/acoustic-kit\/kick\.mp3\?v=\d+$/,
+    );
+
+    const fakeBuf = { duration: 0.35 } as AudioBuffer;
+    const fakeCtx = {
+      decodeAudioData: vi.fn().mockResolvedValue(fakeBuf),
+    } as unknown as AudioContext;
+    const fetcher = vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(16),
+    }) as unknown as typeof fetch;
+
+    const bank = new DrumSampleBank(fetcher);
+    expect(bank.isKitLoaded('acoustic-kit')).toBe(false);
+    await bank.preload(fakeCtx, 'acoustic-kit');
+    expect(bank.isKitLoaded('acoustic-kit')).toBe(true);
+    expect(bank.isKitLoaded('lofi-kit')).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(12);
+    expect(bank.getSample('acoustic-kit', 'kick')).toBe(fakeBuf);
+  });
+
+  it('wires PolySynth drumBus, renders 808/909 hits across all 12 pieces, chokes open hats, and cancels cleanly', async () => {
+    const makeParam = (initial = 0) => ({
+      value: initial,
+      setValueAtTime: vi.fn(),
+      setTargetAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+      cancelScheduledValues: vi.fn(),
+    });
+    const createdGains: Array<{
+      gain: ReturnType<typeof makeParam>;
+      connect: ReturnType<typeof vi.fn>;
+    }> = [];
+    const createdOscs: Array<{
+      type: string;
+      start: ReturnType<typeof vi.fn>;
+      stop: ReturnType<typeof vi.fn>;
+    }> = [];
+    const createdBufferSources: Array<{
+      start: ReturnType<typeof vi.fn>;
+      stop: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    class MockDrumAudioContext {
+      currentTime = 2.0;
+      sampleRate = 44100;
+      state = 'running';
+      destination = {};
+      addEventListener = vi.fn();
+      removeEventListener = vi.fn();
+      resume = vi.fn().mockResolvedValue(undefined);
+      close = vi.fn().mockResolvedValue(undefined);
+      createWaveShaper = vi.fn(() => ({
+        curve: null,
+        oversample: 'none',
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createGain = vi.fn(() => {
+        const node = {
+          gain: makeParam(1),
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+        };
+        createdGains.push(node);
+        return node;
+      });
+      createBiquadFilter = vi.fn(() => ({
+        type: 'lowpass',
+        frequency: makeParam(350),
+        Q: makeParam(1),
+        gain: makeParam(0),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createStereoPanner = vi.fn(() => ({
+        pan: makeParam(0),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createOscillator = vi.fn(() => {
+        const node = {
+          type: 'sine',
+          frequency: makeParam(440),
+          detune: makeParam(0),
+          start: vi.fn(),
+          stop: vi.fn(),
+          disconnect: vi.fn(),
+          connect: vi.fn(),
+          onended: null as (() => void) | null,
+        };
+        createdOscs.push(node);
+        return node;
+      });
+      createBufferSource = vi.fn(() => {
+        const node = {
+          buffer: null,
+          playbackRate: makeParam(1),
+          start: vi.fn(),
+          stop: vi.fn(),
+          disconnect: vi.fn(),
+          connect: vi.fn(),
+          onended: null as (() => void) | null,
+        };
+        createdBufferSources.push(node);
+        return node;
+      });
+      createConvolver = vi.fn(() => ({
+        buffer: null,
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createDynamicsCompressor = vi.fn(() => ({
+        threshold: makeParam(-6),
+        knee: makeParam(12),
+        ratio: makeParam(3),
+        attack: makeParam(0.008),
+        release: makeParam(0.18),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }));
+      createBuffer = vi.fn((ch: number, len: number) => {
+        const channels = Array.from({ length: ch }, () => new Float32Array(len));
+        return {
+          length: len,
+          numberOfChannels: ch,
+          getChannelData: (c: number) => channels[c],
+        };
+      });
+    }
+
+    const originalAudioContext = window.AudioContext;
+    Object.defineProperty(window, 'AudioContext', {
+      value: MockDrumAudioContext,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const synth = new PolySynth();
+      await synth.ensureContext();
+      synth.setDrumVolume(0.5);
+
+      // Render all 12 pieces across both pure synth kits
+      const allPiecesHits = ALL_DRUM_PIECES.map((piece, idx) => ({
+        piece,
+        offsetSec: idx * 0.1,
+        velocity: 0.85,
+        pan: 0,
+      }));
+      const oscBefore = createdOscs.length;
+      const srcBefore = createdBufferSources.length;
+      synth.playDrumBar(allPiecesHits, 2.0, 'drum-machine-808');
+      expect(createdOscs.length).toBeGreaterThan(oscBefore + 20);
+      expect(createdBufferSources.length).toBeGreaterThan(srcBefore);
+      synth.releaseAll();
+
+      synth.playDrumBar(allPiecesHits, 2.0, 'drum-machine-crisp');
+      synth.releaseAll();
+
+      // Open hi-hat followed by closed hi-hat must choke open hat gateGain in 15ms
+      const gainCountBeforeChoke = createdGains.length;
+      synth.playDrumBar(
+        [
+          { piece: 'hihat-open', offsetSec: 0, velocity: 0.65, pan: -0.22 },
+          { piece: 'hihat-closed', offsetSec: 0.25, velocity: 0.55, pan: -0.22 },
+        ],
+        2.5,
+        'drum-machine-808',
+      );
+      const openHatGateGain = createdGains[gainCountBeforeChoke + 1];
+      // Closed hat starts at 2.5 + 0.25 = 2.75
+      expect(openHatGateGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+        0,
+        2.765,
+      );
+
+      // Future hit scheduled after currentTime is silenced immediately at currentTime (no ghost audio)
+      const gainCountBeforeFuture = createdGains.length;
+      synth.playDrumBar(
+        [{ piece: 'kick', offsetSec: 0.9, velocity: 0.9, pan: 0 }],
+        2.0,
+        'drum-machine-crisp',
+      );
+      const futureGateGain = createdGains[gainCountBeforeFuture + 1];
+      synth.releaseAll();
+      expect(futureGateGain.gain.cancelScheduledValues).toHaveBeenCalledWith(2.0);
+      expect(futureGateGain.gain.setValueAtTime).toHaveBeenCalledWith(0, 2.0);
 
       synth.dispose();
     } finally {

@@ -82,8 +82,9 @@ Paws Off includes **16 sampled instruments** alongside 14 pure Web Audio synths 
 
 - **SATB Choir** (`satb-choir` in `public/choir/`, 20 MP3s = 10 pitches x `ooh`/`ahh`)
 - **15 Acoustic Sample Packs** (`public/samples/<id>/`, 164 MP3s across 15 instruments)
+- **2 Acoustic Drum Kits** (`public/drums/{acoustic-kit,lofi-kit}/`, 24 one-shot MP3s processed from CC0 `sfzinstruments/virtuosity_drums`)
 
-All 16 packs are codified in [`scripts/process_samples.py`](../scripts/process_samples.py). Every sample is converted to **44.1 kHz mono MP3 at `64 kbps`** (`libmp3lame`), giving small on-demand bundles (`~140-260 KB` per instrument) that decode fast in mobile Safari/Chrome while letting runtime Web Audio stereo panning (`StereoPannerNode`) place each SATB voice cleanly.
+All 18 sampled packs are codified in [`scripts/process_samples.py`](../scripts/process_samples.py). Every sample is converted to **44.1 kHz mono MP3 at `64 kbps`** (`libmp3lame`), giving small on-demand bundles (`~47-50 KB` per drum kit, `~140-260 KB` per pitched instrument) that decode fast in mobile Safari/Chrome while letting runtime Web Audio stereo panning (`StereoPannerNode`) place each voice cleanly.
 
 ### 2.1 Master Instrument Matrix
 
@@ -134,17 +135,22 @@ Processed MP3s are further shaped in real time by `src/audio/sampleBank.ts`, `sr
 - **Melody bus routing (`role === 'melody'`):** Melody notes route through `melodyBus -> melodyLevelGain -> voicePocketEq` (bypassing `warmthFilter` so the top line cuts cleanly above chord accompaniment), scale independently with `MELODY_COUNT_SCALE = 0.58`, and use brighter/tighter attack, release, and lowpass shaping than chord voices.
 - **Offline graceful fallback:** If sample assets are not yet decoded or offline, sustained packs fall back to `Velvet Pad`, struck/plucked packs fall back to `Felt Piano`, and `SATB Choir` falls back to its Csound Appendix D multi-band formant synthesizer.
 
-### 2.4 Sample Commands & Checklist
+### 2.4 Drum Kits (`src/audio/drumSampleBank.ts`, `src/audio/drumSynth.ts`)
+
+- **Acoustic Kit (`acoustic-kit`) & Lo-Fi Kit (`lofi-kit`):** 12 one-shot pieces per kit (`kick`, `snare`, `snare-ghost`, `rim`, `hihat-closed`, `hihat-closed-alt`, `hihat-open`, `hihat-pedal`, `ride`, `tom-high`, `tom-low`, `shaker`) derived from CC0 1.0 `Virtuosity Drums` (`kickmic` + `oh` blends, `snaremic` + `oh` blends, `lofi` ribbon kit, and `perc/close/shaker`), aligned to a `1 ms` phase-coherent pre-roll and tightly trimmed (`0.36-0.38s` kick envelope so bass inversions remain clear).
+- **Pure Web Audio Drum Machines (`drum-machine-808`, `drum-machine-crisp`):** Zero-download synthesizers implementing bridged-T sine kicks, 2:1 snare bodies, TR-808 6-oscillator inharmonic square metallic hi-hat/ride banks (`205.3..800.0 Hz`), and snappy 909-inspired transients.
+
+### 2.5 Sample Commands & Checklist
 
 ```bash
-# Verify all 123 choir + acoustic sample MP3s exist on disk
+# Verify all 208 choir, acoustic, and drum sample MP3s exist on disk
 python3 scripts/process_samples.py --verify
 
-# Print all 10 pack configurations
+# Print all 18 pack configurations
 python3 scripts/process_samples.py --list
 
-# Rebuild a remote pack (e.g. concert-harp) or local pack
-python3 scripts/process_samples.py --pack concert-harp
+# Rebuild a remote pack (e.g. concert-harp, acoustic-kit, lofi-kit) or local pack
+python3 scripts/process_samples.py --pack concert-harp acoustic-kit lofi-kit
 python3 scripts/process_samples.py --pack chamber-cello --src-root ../Movemental/public/samples
 ```
 

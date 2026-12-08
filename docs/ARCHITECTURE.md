@@ -42,7 +42,7 @@ idle
 Key behavioral safeguards:
 - **Epoch guard:** Every `stop()`, `skip()`, `replay()`, or session restart increments an internal `epoch` counter. Any pending timer or asynchronous speech callback captures the current `epoch` and aborts immediately if it no longer matches.
 - **Hybrid Answer Reveal:** Paces spoken chord names against chord bar duration (`answerRevealBpm`), supports optional chords playing softly behind speech (`playChordsDuringReveal`), and avoids overlapping speech with cadence/question playback.
-- **Melody gating:** Melody plays during `question_playing`, repeats, and `post_answer_replay`, and is muted during `orienting_cadence` and `answer_revealing` so orientation and spoken answers stay clear.
+- **Melody & Drum gating:** Melody and procedural drums play identically during `question_playing`, repeats, and `post_answer_replay`, and stay muted during `orienting_cadence` and `answer_revealing` so orientation and spoken answers remain unobstructed.
 - **Idle previews:** While `idle`, toggling a chord or adjusting melody settings can trigger short non-looping chord or progression previews without entering the session loop.
 
 ---
@@ -60,9 +60,9 @@ Key behavioral safeguards:
   - `RootBassVoiceLedStrategy` uses Viterbi dynamic programming across SATB voices.
   - Enforces bass bounds `[E2, G3]`, classical doubling rules (doubles bass on `6/4` and `viio6`; avoids doubling the leading tone on `V6` and `V6/x`), and penalizes minor-2nd inner-voice clashes and parallel 5ths/8ves.
   - When melody is enabled, constrains upper chord range (`{ maxUpperMidi: 72, upperCenterTarget: 63 }`) to leave clear headroom for the top-line melody.
-- **Counterpoint Melody Generator (`src/music/melody.ts`):**
-  - Generates 2-4 note lyrical bar rhythms and runs a stochastic counterpoint beam search (`beamWidth = 24`).
-  - Supports `Chord tones only` vs. `Allow tensions`: strong beats target chord tones (or non-avoid tensions, excluding `b9` avoid notes); weak beats favor stepwise passing/neighbor motion, leap recovery, and separation above the highest chord voice.
+- **Counterpoint Melody & Procedural Drums (`src/music/melody.ts`, `src/music/drums.ts`):**
+  - `melody.ts` generates 2-4 note lyrical bar rhythms and runs a stochastic counterpoint beam search (`beamWidth = 24`) with `Chord tones only` vs. `Allow tensions`.
+  - `drums.ts` generates cohesive 2-bar `A-B-A-B'` drum grooves across `Auto` + 6 styles (`pop-rock`, `lofi-chill`, `jazz-swing`, `bossa-latin`, `funk-pocket`, `half-time`) using metric hierarchy anchors, moderate syncopation, ghost notes, high-BPM thinning, open hi-hat choke pairing, and optional stereo drum placement.
 - **Arrangement & Panning (`src/music/arrangement.ts`, `src/music/panning.ts`):**
   - `WarmBlockArrangement` emits `ScheduledNote` events tagged with `role: 'bass' | 'harmony' | 'melody'`, plus optional per-note `timbre`, `pan`, and choir `vowel`.
   - Stereo panning supports `left-to-right`, `satb`, and voice-led `random`.
@@ -80,6 +80,10 @@ Melody voices --> melodyBus --> melodyLevelGain --------------------------------
                    v
        [ dryGain & reverbHpf (180 Hz) -> convolver -> wetGain ] --> masterInput
                                                                        ^
+Drum hits     --> drumBus   --> drumLevelGain -------------------------+
+                                    |                                  |
+                                    +--> drumReverbSend -> reverbHpf   |
+                                                                       |
 Voice clips   --> voiceBus --> voicePresenceEq ------------------------+
 Tonic drone   --> ChromaticDrone --------------------------------------+
                                                                        |
@@ -89,7 +93,7 @@ Tonic drone   --> ChromaticDrone --------------------------------------+
                --> 4x softClipper --> safetyLimiter (-1.8 dB, 20:1) --> outputTrim (0.89) --> destination
 ```
 
-- **30 Timbres across 4 Categories (`Keys`, `Strings`, `Winds`, `Synths`):** 14 pure Web Audio synths (`velvet-pad`, `felt-piano`, `warm-rhodes`, `soft-vibes`, `wurlitzer`, `juno-poly`, `jazz-organ`, `glass-celesta`, `lofi-tape`, `harpsichord`, `kalimba`, `analog-brass`, `retro-8bit`, `shimmer-pad`), 1 sampled+formant choir (`satb-choir`), and 15 sampled acoustic instruments (`grand-piano`, `warm-strings`, `chamber-cello`, `french-horn`, `concert-harp`, `nylon-guitar`, `clean-guitar`, `harmonium`, `pipe-organ`, `marimba`, `woodwind-choir`, `steel-guitar`, `pizzicato-strings`, `warm-sax`, `warm-trombone`).
+- **30 Timbres & 4 Drum Kits:** 14 pure Web Audio synths (`velvet-pad`, `felt-piano`, `warm-rhodes`, `soft-vibes`, `wurlitzer`, `juno-poly`, `jazz-organ`, `glass-celesta`, `lofi-tape`, `harpsichord`, `kalimba`, `analog-brass`, `retro-8bit`, `shimmer-pad`), 1 sampled+formant choir (`satb-choir`), and 15 sampled acoustic instruments (`grand-piano`, `warm-strings`, `chamber-cello`, `french-horn`, `concert-harp`, `nylon-guitar`, `clean-guitar`, `harmonium`, `pipe-organ`, `marimba`, `woodwind-choir`, `steel-guitar`, `pizzicato-strings`, `warm-sax`, `warm-trombone`), plus 2 CC0 sampled acoustic drum kits (`acoustic-kit`, `lofi-kit` in `src/audio/drumSampleBank.ts`) and 2 pure Web Audio drum machines (`drum-machine-808`, `drum-machine-crisp` in `src/audio/drumSynth.ts`). `drumLevelGain` feeds `masterInput` dry for tight transient punch alongside a gentle ambience-scaled `drumReverbSend`, while `playDrumBar` enforces hi-hat open/closed choke.
 - **Output Profiles (`AudioOutputProfile`):** Defaults to `'auto'`, resolving best-effort via exposed `audiooutput` labels (AirPods, CarPlay, Bluetooth, AUX, USB), hardware `outputLatency` (40 ms threshold on iOS/iPadOS to catch wired ~55 ms CarPlay, wireless CarPlay, and AirPods while keeping built-in ~20 ms speakers on `'phone-speaker'`; 100 ms threshold on Android), and mobile vs. desktop form factor without mic permission prompts. `PolySynth` monitors `statechange`, `sinkchange`, `devicechange`, `audioSession`, `visibilitychange`, and short active settling checks, and publishes `ResolvedOutputInfo` so **Advanced settings** displays a live status hint under `Auto` (with manual override between `'phone-speaker'` at 105 Hz high-pass / `4x` bass exciter / +4.5 dB drive and `'headphones'` at 30 Hz extension / flat studio EQ / +3.2 dB drive). Both route through a `4x` transparent linear-to-tanh soft-clipper (`0.78..0.92`) and 20:1 brickwall safety limiter (`-1.0 dBFS` trim).
 - **Studio Ambience (`src/audio/reverb.ts`):** `createAmbienceImpulseResponse` synthesizes stereo-decorrelated impulse responses with discrete multi-tap early reflections (`12-52 ms` Warm Room, `24-76 ms` Lush Hall), progressive HF air damping, and an upstream `180 Hz` reverb high-pass filter.
 - **Independent Harmony/Melody Scaling:** `PolySynth.playChord` computes `chordCountScale` from chord voice count separately from `MELODY_COUNT_SCALE` (`0.58`) so enabling melody never ducks chord accompaniment, and `melodyBus` bypasses `warmthFilter` to cut cleanly above the harmony.

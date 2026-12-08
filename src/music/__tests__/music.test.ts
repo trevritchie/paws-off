@@ -18,6 +18,10 @@ import {
   SECONDARY_TRIAD_IDS,
 } from '../chords';
 import {
+  drumBarToScheduledHits,
+  generateProgressionDrums,
+} from '../drums';
+import {
   assignProgressionInversions,
   generateProgression,
   getOrientationChords,
@@ -890,5 +894,131 @@ describe('counterpoint melody generator', () => {
 
     expect(seenTension).toBe(true);
     expect(seenPassing).toBe(true);
+  });
+
+  it('generates valid, non-colliding drum grooves across all styles and tempos with deterministic seeding', () => {
+    const makeRng = (seed: number) => {
+      let s = seed >>> 0;
+      return () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+    };
+
+    const styles = [
+      'auto',
+      'pop-rock',
+      'lofi-chill',
+      'jazz-swing',
+      'bossa-latin',
+      'funk-pocket',
+      'half-time',
+    ] as const;
+    const tempos = [64, 88, 120, 148, 195] as const;
+
+    expect(generateProgressionDrums(0, 120, { style: 'auto' })).toEqual([]);
+
+    for (const style of styles) {
+      for (const bpm of tempos) {
+        const barsA = generateProgressionDrums(4, bpm, {
+          style,
+          rng: makeRng(42),
+        });
+        const barsB = generateProgressionDrums(4, bpm, {
+          style,
+          rng: makeRng(42),
+        });
+        expect(barsA).toEqual(barsB);
+        expect(barsA).toHaveLength(4);
+
+        // Bar 0 always anchors beat 1 cleanly
+        expect(barsA[0].some((h) => h.beat < 0.05)).toBe(true);
+
+        for (let b = 0; b < barsA.length; b++) {
+          const bar = barsA[b];
+          expect(bar.length).toBeGreaterThanOrEqual(4);
+
+          const snareBeats = bar
+            .filter((h) => h.piece === 'snare')
+            .map((h) => h.beat);
+          const hasRide = bar.some((h) => h.piece === 'ride');
+          const hasHatTimekeeper = bar.some(
+            (h) =>
+              h.piece === 'hihat-closed' ||
+              h.piece === 'hihat-closed-alt' ||
+              h.piece === 'hihat-open',
+          );
+          expect(hasRide && hasHatTimekeeper).toBe(false);
+
+          if (bpm >= 180) {
+            // Fast tempos stay clean without 16th hi-hat clutter
+            const hatCount = bar.filter(
+              (h) =>
+                h.piece === 'hihat-closed' ||
+                h.piece === 'hihat-closed-alt' ||
+                h.piece === 'hihat-open',
+            ).length;
+            expect(hatCount).toBeLessThanOrEqual(8);
+          }
+
+          for (const hit of bar) {
+            expect(hit.barIndex).toBe(b);
+            expect(hit.beat).toBeGreaterThanOrEqual(0);
+            expect(hit.beat).toBeLessThan(4);
+            expect(hit.velocity).toBeGreaterThanOrEqual(0.15);
+            expect(hit.velocity).toBeLessThanOrEqual(1.0);
+            if (hit.piece === 'snare-ghost') {
+              for (const sb of snareBeats) {
+                expect(Math.abs(hit.beat - sb)).toBeGreaterThanOrEqual(0.15);
+              }
+            }
+            if (hit.piece === 'hihat-open') {
+              const closedLaterInBar = bar.some(
+                (other) =>
+                  other.beat > hit.beat + 0.05 &&
+                  (other.piece === 'hihat-closed' ||
+                    other.piece === 'hihat-closed-alt' ||
+                    other.piece === 'hihat-pedal'),
+              );
+              const closedNextDownbeat =
+                b + 1 < barsA.length &&
+                barsA[b + 1].some(
+                  (other) =>
+                    other.beat < 0.05 &&
+                    (other.piece === 'hihat-closed' ||
+                      other.piece === 'hihat-closed-alt' ||
+                      other.piece === 'hihat-pedal'),
+                );
+              expect(closedLaterInBar || closedNextDownbeat).toBe(true);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('emits stereo or centered mono ScheduledDrumHits matching stereo setting', () => {
+    let s = 1337;
+    const rng = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    const [bar] = generateProgressionDrums(1, 110, {
+      style: 'pop-rock',
+      rng,
+    });
+    const stereoHits = drumBarToScheduledHits(bar, 2.0, true);
+    const monoHits = drumBarToScheduledHits(bar, 2.0, false);
+
+    expect(stereoHits.length).toBe(bar.length);
+    const kick = stereoHits.find((h) => h.piece === 'kick')!;
+    const hat = stereoHits.find(
+      (h) => h.piece === 'hihat-closed' || h.piece === 'hihat-closed-alt',
+    )!;
+    expect(kick.pan).toBe(0);
+    expect(hat.pan).toBeLessThan(0);
+    for (const h of monoHits) {
+      expect(h.pan).toBe(0);
+    }
   });
 });

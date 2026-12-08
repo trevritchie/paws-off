@@ -18,6 +18,7 @@ export function App() {
     skipToAnswer,
     previewSound,
     previewMelodySound,
+    previewDrumKit,
     refreshOutputProfile,
   } = useEarTrainer();
 
@@ -48,6 +49,9 @@ export function App() {
         melodyEnabled={settings.melodyEnabled}
         melodyAllowTensions={settings.melodyAllowTensions}
         melodyVolume={settings.melodyVolume}
+        drumsEnabled={settings.drumsEnabled}
+        drumStyle={settings.drumStyle}
+        drumVolume={settings.drumVolume}
         announceTriadQuality={settings.announceTriadQuality}
         playChordsBehindAnswer={settings.playChordsBehindAnswer}
         onChange={(allowedChords) => updateSettings({ allowedChords })}
@@ -80,6 +84,10 @@ export function App() {
           updateSettings({ melodyAllowTensions })
         }
         onChangeMelodyVolume={(melodyVolume) => updateSettings({ melodyVolume })}
+        onToggleDrums={(drumsEnabled) => updateSettings({ drumsEnabled })}
+        onChangeDrumStyle={(drumStyle) => updateSettings({ drumStyle })}
+        onChangeDrumVolume={(drumVolume) => updateSettings({ drumVolume })}
+        onPreviewDrumStyle={(drumStyle) => previewDrumKit(undefined, drumStyle)}
         onToggleTriadQuality={(announceTriadQuality) =>
           updateSettings({ announceTriadQuality })
         }
@@ -97,6 +105,7 @@ export function App() {
         onUpdate={updateSettings}
         onPreviewSound={previewSound}
         onPreviewMelodySound={previewMelodySound}
+        onPreviewDrumKit={previewDrumKit}
       />
 
       <AdvancedSettings

@@ -28,6 +28,11 @@ export function droneSliderToGain(slider: number): number {
   return perceptualTaper(slider, 1.8) * 0.28;
 }
 
+/** Drum bus gain: 50% -> ~0.38 (balanced underneath chords), 100% -> 1.32. */
+export function drumSliderToGain(slider: number): number {
+  return perceptualTaper(slider, 1.8) * 1.32;
+}
+
 /** Browser SpeechSynthesisUtterance volume (0..1) with gentle perceptual taper. */
 export function speechSliderToVolume(slider: number): number {
   return perceptualTaper(slider, 1.4);

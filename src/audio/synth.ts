@@ -1,12 +1,20 @@
 import type { ScheduledNote } from '../music/arrangement';
+import type { ScheduledDrumHit } from '../music/drums';
 import { midiToFreq } from '../music/voicing';
 import type {
   AmbienceMode,
   AudioOutputProfile,
+  DrumKitId,
   ResolvedOutputProfile,
   TimbreId,
 } from '../types/settings';
 import { ChoirSampleBank } from './choirSamples';
+import { DrumSampleBank, isSampledDrumKit } from './drumSampleBank';
+import {
+  createDrumNoiseBuffer,
+  type DrumVoiceHandle,
+  scheduleDrumHit,
+} from './drumSynth';
 import { buildInstrumentVoice } from './instruments';
 import {
   computeVoicePan,
@@ -21,7 +29,12 @@ import {
 } from './mastering';
 import { AMBIENCE_CONFIGS, createAmbienceImpulseResponse } from './reverb';
 import { AcousticSampleBank, isAcousticSampleTimbre } from './sampleBank';
-import { chordSliderToGain, melodySliderToGain, voiceSliderToGain } from './volume';
+import {
+  chordSliderToGain,
+  drumSliderToGain,
+  melodySliderToGain,
+  voiceSliderToGain,
+} from './volume';
 
 export interface ChordVoiceHandle {
   release(atTime: number, customFadeSec?: number): void;
@@ -41,12 +54,19 @@ export interface SynthEngine {
   setChordVolume(volume: number): void;
   setMelodyVolume(volume: number): void;
   setVoiceVolume(volume: number): void;
+  setDrumVolume?(volume: number): void;
   setAmbience(mode: AmbienceMode): void;
   setOutputProfile?(profile: AudioOutputProfile): void;
   getResolvedOutputInfo?(): ResolvedOutputInfo;
   onOutputProfileChange?(cb: (info: ResolvedOutputInfo) => void): () => void;
   refreshOutputProfile?(): void;
   preloadTimbre?(timbre: TimbreId): Promise<void>;
+  preloadDrumKit?(kit: DrumKitId): Promise<void>;
+  playDrumBar?(
+    hits: readonly ScheduledDrumHit[],
+    startTime: number,
+    kit: DrumKitId,
+  ): ChordVoiceHandle;
   onStateChange(cb: (state: string) => void): () => void;
   dispose(): void;
 }
@@ -60,6 +80,11 @@ export const VOICE_POCKET_Q = 0.85;
 export const VOICE_POCKET_CUT_DB = -7.5;
 export const DUCKED_CHORD_BUS_GAIN = 0.78;
 export const MELODY_COUNT_SCALE = 0.58;
+const DRUM_REVERB_SEND_BY_AMBIENCE: Record<AmbienceMode, number> = {
+  dry: 0,
+  'warm-room': 0.22,
+  'lush-hall': 0.15,
+};
 
 export class PolySynth implements SynthEngine {
   private ctx: AudioContext | null = null;
@@ -67,6 +92,9 @@ export class PolySynth implements SynthEngine {
   private chordLevelGain: GainNode | null = null;
   private melodyBus: GainNode | null = null;
   private melodyLevelGain: GainNode | null = null;
+  private drumBus: GainNode | null = null;
+  private drumLevelGain: GainNode | null = null;
+  private drumReverbSend: GainNode | null = null;
   private voicePocketEq: BiquadFilterNode | null = null;
   private dryGain: GainNode | null = null;
   private wetGain: GainNode | null = null;
@@ -74,17 +102,21 @@ export class PolySynth implements SynthEngine {
   private voiceBus: GainNode | null = null;
   private masterChain: MasterOutputChain | null = null;
   private sharedResources: VoiceSharedResources | null = null;
+  private drumNoiseBuffer: AudioBuffer | null = null;
   private choirBank = new ChoirSampleBank();
   private sampleBank = new AcousticSampleBank();
+  private drumBank = new DrumSampleBank();
   private irCache = new Map<'warm-room' | 'lush-hall', AudioBuffer>();
   private graphNodes: AudioNode[] = [];
 
   private activeVoices = new Set<InternalVoiceEntry>();
+  private activeOpenHat: { startTime: number; choke: (atTime: number) => void } | null = null;
   private stateListeners = new Set<(state: string) => void>();
   private outputProfileListeners = new Set<(info: ResolvedOutputInfo) => void>();
   private isDucked = false;
   private chordVolume = 0.75;
   private melodyVolume = 0.5;
+  private drumVolume = 0.5;
   private voiceVolume = 0.65;
   private ambience: AmbienceMode = 'warm-room';
   private outputProfile: AudioOutputProfile = 'auto';
@@ -345,6 +377,17 @@ export class PolySynth implements SynthEngine {
     const voiceBus = ctx.createGain();
     voiceBus.gain.value = voiceSliderToGain(this.voiceVolume);
 
+    const drumBus = ctx.createGain();
+    drumBus.gain.value = 1.0;
+
+    const drumLevelGain = ctx.createGain();
+    drumLevelGain.gain.value = drumSliderToGain(this.drumVolume);
+
+    const drumReverbSend = ctx.createGain();
+    drumReverbSend.gain.value = DRUM_REVERB_SEND_BY_AMBIENCE[this.ambience];
+
+    const drumNoiseBuffer = createDrumNoiseBuffer(ctx);
+
     const initialInfo = this.resolveSyncInfo(ctx);
     const masterChain = new MasterOutputChain(ctx, initialInfo.profile);
     this.applyResolvedOutputInfo(initialInfo, ctx, false);
@@ -359,6 +402,11 @@ export class PolySynth implements SynthEngine {
     voicePocketEq.connect(reverbHpf);
     reverbHpf.connect(convolver);
     convolver.connect(wetGain);
+
+    drumBus.connect(drumLevelGain);
+    drumLevelGain.connect(masterChain.input);
+    drumLevelGain.connect(drumReverbSend);
+    drumReverbSend.connect(reverbHpf);
 
     dryGain.connect(masterChain.input);
     wetGain.connect(masterChain.input);
@@ -448,6 +496,10 @@ export class PolySynth implements SynthEngine {
     this.chordLevelGain = chordLevelGain;
     this.melodyBus = melodyBus;
     this.melodyLevelGain = melodyLevelGain;
+    this.drumBus = drumBus;
+    this.drumLevelGain = drumLevelGain;
+    this.drumReverbSend = drumReverbSend;
+    this.drumNoiseBuffer = drumNoiseBuffer;
     this.voicePocketEq = voicePocketEq;
     this.dryGain = dryGain;
     this.wetGain = wetGain;
@@ -459,6 +511,9 @@ export class PolySynth implements SynthEngine {
       chordLevelGain,
       melodyBus,
       melodyLevelGain,
+      drumBus,
+      drumLevelGain,
+      drumReverbSend,
       warmthFilter,
       presenceShelf,
       voicePocketEq,
@@ -571,6 +626,16 @@ export class PolySynth implements SynthEngine {
     );
   }
 
+  setDrumVolume(volume: number): void {
+    this.drumVolume = Math.max(0, Math.min(1, volume));
+    if (!this.ctx || !this.drumLevelGain) return;
+    this.drumLevelGain.gain.setTargetAtTime(
+      drumSliderToGain(this.drumVolume),
+      this.ctx.currentTime,
+      0.04,
+    );
+  }
+
   setAmbience(mode: AmbienceMode): void {
     this.ambience = mode;
     if (!this.ctx || !this.dryGain || !this.wetGain || !this.convolver) return;
@@ -578,6 +643,11 @@ export class PolySynth implements SynthEngine {
     const now = this.ctx.currentTime;
     const cfg = AMBIENCE_CONFIGS[mode];
     this.dryGain.gain.setTargetAtTime(cfg.dryGain, now, 0.04);
+    this.drumReverbSend?.gain.setTargetAtTime(
+      DRUM_REVERB_SEND_BY_AMBIENCE[mode],
+      now,
+      0.04,
+    );
 
     if (mode === 'dry') {
       this.wetGain.gain.setTargetAtTime(0, now, 0.04);
@@ -640,6 +710,79 @@ export class PolySynth implements SynthEngine {
       if (!ctx) return;
       await this.sampleBank.preload(ctx, timbre);
     }
+  }
+
+  async preloadDrumKit(kit: DrumKitId): Promise<void> {
+    if (!isSampledDrumKit(kit)) return;
+    const ctx = this.initGraph();
+    if (!ctx) return;
+    await this.drumBank.preload(ctx, kit);
+  }
+
+  playDrumBar(
+    hits: readonly ScheduledDrumHit[],
+    startTime: number,
+    kit: DrumKitId,
+  ): ChordVoiceHandle {
+    const ctx = this.initGraph();
+    if (!ctx || !this.drumBus || !this.drumNoiseBuffer || hits.length === 0) {
+      return { release: () => {} };
+    }
+
+    const baseStart = Math.max(ctx.currentTime + 0.005, startTime);
+    const orderedHits = [...hits].sort((a, b) => a.offsetSec - b.offsetSec);
+    const handles: DrumVoiceHandle[] = [];
+
+    for (const hit of orderedHits) {
+      const handle = scheduleDrumHit({
+        ctx,
+        destination: this.drumBus,
+        kit,
+        hit,
+        chordStart: baseStart,
+        noiseBuffer: this.drumNoiseBuffer,
+        drumBank: this.drumBank,
+      });
+
+      const isClosingHat =
+        hit.piece === 'hihat-closed' ||
+        hit.piece === 'hihat-closed-alt' ||
+        hit.piece === 'hihat-pedal';
+      if (
+        isClosingHat &&
+        this.activeOpenHat &&
+        handle.startTime > this.activeOpenHat.startTime
+      ) {
+        this.activeOpenHat.choke(handle.startTime);
+        this.activeOpenHat = null;
+      }
+      if (hit.piece === 'hihat-open') {
+        this.activeOpenHat = {
+          startTime: handle.startTime,
+          choke: handle.choke,
+        };
+      }
+      handles.push(handle);
+    }
+
+    let released = false;
+    const entry: InternalVoiceEntry = {
+      release: (atTime: number, customFadeSec = 0.04) => {
+        if (released) return;
+        released = true;
+        this.activeVoices.delete(entry);
+        for (const h of handles) {
+          h.cancelOrFade(atTime, customFadeSec);
+        }
+      },
+    };
+    this.activeVoices.add(entry);
+
+    return {
+      release: (atTime: number, customFadeSec?: number) => {
+        entry.release(atTime, customFadeSec);
+      },
+    };
   }
 
   playChord(
@@ -855,6 +998,7 @@ export class PolySynth implements SynthEngine {
 
   releaseAll(fadeSec = 0.06): void {
     const now = this.getCurrentTime();
+    this.activeOpenHat = null;
     for (const entry of Array.from(this.activeVoices)) {
       entry.release(now, fadeSec);
     }
@@ -939,12 +1083,18 @@ export class PolySynth implements SynthEngine {
     this.irCache.clear();
     this.choirBank.clear();
     this.sampleBank.clear();
+    this.drumBank.clear();
+    this.drumNoiseBuffer = null;
+    this.activeOpenHat = null;
     this.sharedResources = null;
     this.ctx = null;
     this.chordBus = null;
     this.chordLevelGain = null;
     this.melodyBus = null;
     this.melodyLevelGain = null;
+    this.drumBus = null;
+    this.drumLevelGain = null;
+    this.drumReverbSend = null;
     this.voicePocketEq = null;
     this.dryGain = null;
     this.wetGain = null;

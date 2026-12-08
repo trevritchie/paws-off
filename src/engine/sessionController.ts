@@ -3,6 +3,7 @@ import {
   type ResolvedOutputInfo,
 } from '../audio/mastering';
 import type { ChoirVowel } from '../audio/choirSamples';
+import { isSampledDrumKit } from '../audio/drumSampleBank';
 import type { DroneEngine } from '../audio/drone';
 import { ChromaticDrone } from '../audio/drone';
 import { getInstrumentPreset, isSampledTimbre } from '../audio/instruments';
@@ -22,6 +23,11 @@ import {
   getSpokenChordPhrase,
   getSpokenKeyPhrase,
 } from '../music/chords';
+import {
+  drumBarToScheduledHits,
+  type DrumHitEvent,
+  generateProgressionDrums,
+} from '../music/drums';
 import {
   generateProgressionWithInversions,
   getCandidateResolutionTargets,
@@ -50,6 +56,8 @@ import type {
   AudioOutputProfile,
   ChordId,
   ChordInversion,
+  DrumKitId,
+  DrumStyle,
   PitchClass,
   SessionSettings,
   TimbreId,
@@ -146,6 +154,7 @@ export class SessionController {
   private progressionInversions: ChordInversion[] = [];
   private voicedProgression: VoicedChord[] = [];
   private progressionMelody: MelodyNoteEvent[][] = [];
+  private progressionDrums: DrumHitEvent[][] = [];
   private progressionPans: [number, number, number, number][] = [];
   private progressionVowels: ChoirVowel[] = [];
   private previousQuestionEndVoicing: VoicedChord | undefined = undefined;
@@ -181,6 +190,7 @@ export class SessionController {
   private currentRevealReleaseSec = 0;
   private lastQuestionReleaseSec = 0;
   private previewVoice: ChordVoiceHandle | null = null;
+  private previewDrumVoice: ChordVoiceHandle | null = null;
 
   private cloneSettings(source: SessionSettings): SessionSettings {
     const overridesCopy: Partial<Record<ChordId, ChordInversion[]>> = {};
@@ -225,6 +235,7 @@ export class SessionController {
     this.rng = deps.rng ?? Math.random;
 
     this.synth.setMelodyVolume(this.settings.melodyVolume);
+    this.synth.setDrumVolume?.(this.settings.drumVolume);
     this.resolvedOutputInfo =
       this.synth.getResolvedOutputInfo?.() ??
       (initialSettings.outputProfile === 'auto'
@@ -243,6 +254,9 @@ export class SessionController {
     this.synth.setOutputProfile?.(this.settings.outputProfile);
     if (this.settings.melodyEnabled) {
       void this.synth.preloadTimbre?.(this.settings.melodyTimbre);
+    }
+    if (this.settings.drumsEnabled) {
+      void this.synth.preloadDrumKit?.(this.settings.drumKit);
     }
 
     this.wakeLockActive = this.pocket.isWakeLockActive();
@@ -419,6 +433,7 @@ export class SessionController {
     this.progressionInversions = [];
     this.voicedProgression = [];
     this.progressionMelody = [];
+    this.progressionDrums = [];
     this.activeChordIndex = -1;
     this.revealedCount = 0;
     this.orientationStepIndex = -1;
@@ -431,14 +446,20 @@ export class SessionController {
 
     this.previewVoice?.release(this.synth.getCurrentTime(), 0.04);
     this.previewVoice = null;
+    this.previewDrumVoice?.release(this.synth.getCurrentTime(), 0.04);
+    this.previewDrumVoice = null;
 
     this.announcer.preload?.(this.getPreloadPhrases());
     void this.synth.preloadTimbre?.(this.settings.timbre);
     if (this.settings.melodyEnabled) {
       void this.synth.preloadTimbre?.(this.settings.melodyTimbre);
     }
+    if (this.settings.drumsEnabled) {
+      void this.synth.preloadDrumKit?.(this.settings.drumKit);
+    }
     this.synth.setChordVolume(this.settings.chordVolume);
     this.synth.setMelodyVolume(this.settings.melodyVolume);
+    this.synth.setDrumVolume?.(this.settings.drumVolume);
     this.synth.setVoiceVolume(this.settings.voiceVolume);
     this.synth.setAmbience(this.settings.ambience);
     this.synth.setOutputProfile?.(this.settings.outputProfile);
@@ -464,6 +485,8 @@ export class SessionController {
     this.announcer.cancel();
     this.previewVoice?.release(this.synth.getCurrentTime(), 0.04);
     this.previewVoice = null;
+    this.previewDrumVoice?.release(this.synth.getCurrentTime(), 0.04);
+    this.previewDrumVoice = null;
     this.currentRevealVoice?.release(this.synth.getCurrentTime(), 0.05);
     this.currentRevealVoice = null;
     this.currentRevealReleaseSec = 0;
@@ -490,6 +513,8 @@ export class SessionController {
     this.announcer.cancel();
     this.previewVoice?.release(this.synth.getCurrentTime(), 0.04);
     this.previewVoice = null;
+    this.previewDrumVoice?.release(this.synth.getCurrentTime(), 0.04);
+    this.previewDrumVoice = null;
     this.currentRevealVoice?.release(this.synth.getCurrentTime(), 0.05);
     this.currentRevealVoice = null;
     this.currentRevealReleaseSec = 0;
@@ -519,6 +544,8 @@ export class SessionController {
     this.announcer.cancel();
     this.previewVoice?.release(this.synth.getCurrentTime(), 0.04);
     this.previewVoice = null;
+    this.previewDrumVoice?.release(this.synth.getCurrentTime(), 0.04);
+    this.previewDrumVoice = null;
     this.currentRevealVoice?.release(this.synth.getCurrentTime(), 0.05);
     this.currentRevealVoice = null;
     this.currentRevealReleaseSec = 0;
@@ -601,6 +628,8 @@ export class SessionController {
       const now = this.synth.getCurrentTime();
       this.previewVoice?.release(now, 0.05);
       this.previewVoice = null;
+      this.previewDrumVoice?.release(now, 0.04);
+      this.previewDrumVoice = null;
 
       this.synth.setDucked(false, now);
       this.synth.setChordVolume(this.settings.chordVolume);
@@ -656,6 +685,8 @@ export class SessionController {
       const now = this.synth.getCurrentTime();
       this.previewVoice?.release(now, 0.05);
       this.previewVoice = null;
+      this.previewDrumVoice?.release(now, 0.04);
+      this.previewDrumVoice = null;
 
       this.synth.setDucked(false, now);
       this.synth.setMelodyVolume(this.settings.melodyVolume);
@@ -705,18 +736,64 @@ export class SessionController {
     }
   }
 
+  previewDrumKit(kit?: DrumKitId, style?: DrumStyle): void {
+    if (this.isRunning) return;
+
+    const targetKit = kit ?? this.settings.drumKit;
+    const targetStyle = style ?? this.settings.drumStyle;
+    const seq = ++this.previewSeq;
+    void this.synth.ensureContext();
+
+    const triggerPreview = () => {
+      if (this.isRunning || seq !== this.previewSeq) return;
+      const now = this.synth.getCurrentTime();
+      this.previewVoice?.release(now, 0.05);
+      this.previewVoice = null;
+      this.previewDrumVoice?.release(now, 0.04);
+      this.previewDrumVoice = null;
+
+      this.synth.setDucked(false, now);
+      this.synth.setDrumVolume?.(this.settings.drumVolume);
+      this.synth.setAmbience(this.settings.ambience);
+      this.synth.setOutputProfile?.(this.settings.outputProfile);
+
+      const barEvents =
+        generateProgressionDrums(1, this.settings.bpm, {
+          style: targetStyle,
+          rng: this.rng,
+        })[0] ?? [];
+      const hits = drumBarToScheduledHits(
+        barEvents,
+        this.getSlotDurationSec(),
+        this.settings.voicePanning,
+      );
+      this.previewDrumVoice =
+        this.synth.playDrumBar?.(hits, now + 0.025, targetKit) ?? null;
+    };
+
+    if (isSampledDrumKit(targetKit) && this.synth.preloadDrumKit) {
+      void this.synth.preloadDrumKit(targetKit).finally(triggerPreview);
+    } else {
+      triggerPreview();
+    }
+  }
+
   updateSettings(next: SessionSettings): void {
     const prev = this.settings;
     this.settings = this.cloneSettings(next);
     this.announcer.setMode?.(next.voiceSource);
     this.synth.setChordVolume(next.chordVolume);
     this.synth.setMelodyVolume(next.melodyVolume);
+    this.synth.setDrumVolume?.(next.drumVolume);
     this.synth.setVoiceVolume(next.voiceVolume);
     this.synth.setAmbience(next.ambience);
     this.synth.setOutputProfile?.(next.outputProfile);
     void this.synth.preloadTimbre?.(next.timbre);
     if (next.melodyEnabled) {
       void this.synth.preloadTimbre?.(next.melodyTimbre);
+    }
+    if (next.drumsEnabled) {
+      void this.synth.preloadDrumKit?.(next.drumKit);
     }
 
     if (!this.isRunning) {
@@ -741,6 +818,25 @@ export class SessionController {
       );
     } else if (!next.melodyEnabled) {
       this.progressionMelody = [];
+    }
+
+    if (
+      next.drumsEnabled &&
+      (!prev.drumsEnabled ||
+        next.drumStyle !== prev.drumStyle ||
+        next.bpm !== prev.bpm) &&
+      this.voicedProgression.length > 0
+    ) {
+      this.progressionDrums = generateProgressionDrums(
+        this.voicedProgression.length,
+        next.bpm,
+        {
+          style: next.drumStyle,
+          rng: this.rng,
+        },
+      );
+    } else if (!next.drumsEnabled) {
+      this.progressionDrums = [];
     }
 
     this.announcer.preload?.(this.getPreloadPhrases());
@@ -846,6 +942,16 @@ export class SessionController {
           allowTensions: this.settings.melodyAllowTensions,
           rng: this.rng,
         })
+      : [];
+    this.progressionDrums = this.settings.drumsEnabled
+      ? generateProgressionDrums(
+          this.voicedProgression.length,
+          this.settings.bpm,
+          {
+            style: this.settings.drumStyle,
+            rng: this.rng,
+          },
+        )
       : [];
     this.progressionPans = computeProgressionVoicePans(
       this.voicedProgression,
@@ -1147,6 +1253,21 @@ export class SessionController {
           this.progressionVowels[this.scheduleIndex],
         );
         this.synth.playChord(notes, this.nextScheduleTime, this.settings.timbre);
+        if (this.settings.drumsEnabled) {
+          const drumEvents = this.progressionDrums[this.scheduleIndex] ?? [];
+          if (drumEvents.length > 0) {
+            const scheduledHits = drumBarToScheduledHits(
+              drumEvents,
+              slotDur,
+              this.settings.voicePanning,
+            );
+            this.synth.playDrumBar?.(
+              scheduledHits,
+              this.nextScheduleTime,
+              this.settings.drumKit,
+            );
+          }
+        }
         if (this.phase === 'question_playing') {
           this.lastQuestionReleaseSec = this.settings.melodyEnabled
             ? Math.max(

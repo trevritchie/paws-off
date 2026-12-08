@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { formatDroneNoteName } from '../audio/drone';
+import { DRUM_KIT_PRESETS, getDrumKitPreset } from '../audio/drumSynth';
 import { getInstrumentPreset, INSTRUMENT_PRESETS } from '../audio/instruments';
 import {
   TIMBRE_CATEGORY_OPTIONS,
@@ -11,6 +12,8 @@ import { getScaleDegreePitchClass } from '../music/chords';
 import {
   type AmbienceMode,
   type DroneOctave,
+  type DrumKitId,
+  type DrumStyle,
   type PitchClass,
   type ScaleDegree,
   type SessionSettings,
@@ -40,6 +43,7 @@ interface SoundAndMixProps {
     voicePanningMode?: VoicePanningMode,
   ) => void;
   onPreviewMelodySound: (timbre?: TimbreId) => void;
+  onPreviewDrumKit: (kit?: DrumKitId, style?: DrumStyle) => void;
 }
 
 export function SoundAndMix({
@@ -49,9 +53,11 @@ export function SoundAndMix({
   onUpdate,
   onPreviewSound,
   onPreviewMelodySound,
+  onPreviewDrumKit,
 }: SoundAndMixProps) {
   const [chordSoundOpen, setChordSoundOpen] = useState(false);
   const [melodySoundOpen, setMelodySoundOpen] = useState(false);
+  const [drumKitOpen, setDrumKitOpen] = useState(false);
   const [chordCategory, setChordCategory] = useState<TimbreCategoryFilter>(
     () => getInstrumentPreset(settings.timbre).category,
   );
@@ -273,6 +279,82 @@ export function SoundAndMix({
                       onClick={() => {
                         onUpdate({ melodyTimbre: option.id });
                         onPreviewMelodySound(option.id);
+                      }}
+                      className={`flex min-h-[48px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4FB3A4] ${
+                        active
+                          ? 'border-[#4FB3A4] bg-[#4FB3A4]/20 text-[#4FB3A4]'
+                          : 'border-[#343C47] bg-[#252B33] text-[#F3EFE6] hover:border-[#495463]'
+                      }`}
+                    >
+                      <span className="text-xs font-semibold leading-tight">
+                        {option.label}
+                      </span>
+                      <span
+                        className={`mt-0.5 text-[11px] leading-tight ${
+                          active ? 'text-[#4FB3A4]/85' : 'text-[#9CA3AE]'
+                        }`}
+                      >
+                        {option.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Collapsible Drum kit selector grouped right below Melody sound */}
+        <div className="mt-3 border-t border-[#2B323B] pt-2.5">
+          <button
+            type="button"
+            aria-expanded={drumKitOpen}
+            aria-controls="drum-kit-grid"
+            onClick={() => setDrumKitOpen((prev) => !prev)}
+            className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg text-left text-sm font-semibold text-[#F3EFE6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4FB3A4]"
+          >
+            <span>Drum kit</span>
+            <span className="flex items-center gap-1.5 text-xs font-medium text-[#9CA3AE]">
+              <span>{getDrumKitPreset(settings.drumKit).label}</span>
+              <ChevronDown
+                className={`h-4 w-4 transition-transform ${
+                  drumKitOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+          </button>
+
+          {drumKitOpen && (
+            <div className="mt-2">
+              {!settings.drumsEnabled ? (
+                <p className="mb-1.5 text-xs text-[#9CA3AE]">
+                  Turn on &ldquo;Drum groove&rdquo; above to hear during
+                  sessions
+                </p>
+              ) : (
+                !isRunning && (
+                  <p className="mb-1.5 text-xs text-[#9CA3AE]">
+                    Tap any kit to preview a groove
+                  </p>
+                )
+              )}
+              <div
+                id="drum-kit-grid"
+                className="grid grid-cols-2 gap-1.5"
+                role="group"
+                aria-label="Drum kit"
+              >
+                {DRUM_KIT_PRESETS.map((option) => {
+                  const active = settings.drumKit === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        onUpdate({ drumKit: option.id });
+                        onPreviewDrumKit(option.id);
                       }}
                       className={`flex min-h-[48px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4FB3A4] ${
                         active

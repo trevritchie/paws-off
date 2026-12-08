@@ -888,4 +888,80 @@ describe('Paws Off App UI', () => {
       within(melodyGrid).queryByRole('button', { name: /kalimba/i }),
     ).not.toBeInTheDocument();
   });
+
+  it('supports Drum groove toggle, Groove style selector, Drum volume slider, and collapsible Drum kit drawer with persistence', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const allowedChordsRegion = screen.getByRole('region', {
+      name: /allowed chords/i,
+    });
+    const soundAndMixRegion = screen.getByRole('region', {
+      name: /sound and mix/i,
+    });
+
+    // Drum groove defaults OFF with sub-controls hidden
+    const drumToggle = screen.getByRole('switch', { name: /drum groove/i });
+    expect(drumToggle).toHaveAttribute('aria-checked', 'false');
+    expect(
+      screen.queryByRole('group', { name: /groove style/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/drum volume/i)).not.toBeInTheDocument();
+
+    // Drum kit drawer starts folded on Acoustic Kit under Sound and mix
+    const drumKitBtn = within(soundAndMixRegion).getByRole('button', {
+      name: /drum kit/i,
+    });
+    expect(drumKitBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(within(drumKitBtn).getByText('Acoustic Kit')).toBeInTheDocument();
+
+    // Enable Drum groove and choose Jazz style
+    await user.click(drumToggle);
+    expect(drumToggle).toHaveAttribute('aria-checked', 'true');
+    const styleGroup = within(allowedChordsRegion).getByRole('group', {
+      name: /groove style/i,
+    });
+    const styleButtons = within(styleGroup).getAllByRole('button');
+    expect(styleButtons.map((b) => b.textContent)).toEqual([
+      'Auto',
+      'Pop',
+      'Lo-Fi',
+      'Jazz',
+      'Bossa',
+      'Funk',
+      'Half-Time',
+    ]);
+    expect(styleButtons[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(allowedChordsRegion).getByLabelText(/drum volume/i),
+    ).toBeInTheDocument();
+    expect(within(allowedChordsRegion).getByText('50%')).toBeInTheDocument();
+
+    await user.click(within(styleGroup).getByRole('button', { name: 'Jazz' }));
+    expect(
+      within(styleGroup).getByRole('button', { name: 'Jazz' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // Open Drum kit drawer, verify all 4 kits, and switch to Classic 808
+    await user.click(drumKitBtn);
+    expect(drumKitBtn).toHaveAttribute('aria-expanded', 'true');
+    const kitGrid = document.getElementById('drum-kit-grid')!;
+    const kitButtons = within(kitGrid).getAllByRole('button');
+    expect(kitButtons).toHaveLength(4);
+    expect(
+      within(kitGrid).getByRole('button', { name: /acoustic kit/i }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await user.click(
+      within(kitGrid).getByRole('button', { name: /classic 808/i }),
+    );
+    expect(within(drumKitBtn).getByText('Classic 808')).toBeInTheDocument();
+
+    const saved = JSON.parse(
+      window.localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}',
+    );
+    expect(saved.drumsEnabled).toBe(true);
+    expect(saved.drumStyle).toBe('jazz-swing');
+    expect(saved.drumKit).toBe('drum-machine-808');
+    expect(saved.drumVolume).toBe(0.5);
+  });
 });

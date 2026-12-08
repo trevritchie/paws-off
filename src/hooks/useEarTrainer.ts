@@ -12,6 +12,8 @@ import {
   saveSettings,
   type AmbienceMode,
   type AudioOutputProfile,
+  type DrumKitId,
+  type DrumStyle,
   type SessionSettings,
   type TimbreId,
   type VoicePanningMode,
@@ -157,6 +159,10 @@ export function useEarTrainer() {
     controllerRef.current?.previewMelodySound(timbre);
   }, []);
 
+  const previewDrumKit = useCallback((kit?: DrumKitId, style?: DrumStyle) => {
+    controllerRef.current?.previewDrumKit(kit, style);
+  }, []);
+
   const refreshOutputProfile = useCallback(() => {
     controllerRef.current?.refreshOutputProfile();
   }, []);
@@ -172,6 +178,7 @@ export function useEarTrainer() {
     skipToAnswer,
     previewSound,
     previewMelodySound,
+    previewDrumKit,
     refreshOutputProfile,
   };
 }

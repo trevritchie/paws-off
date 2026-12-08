@@ -15,10 +15,14 @@ import {
   SEVENTH_IDS,
   TRIAD_IDS,
 } from '../music/chords';
+import {
+  DRUM_STYLE_OPTIONS,
+} from '../music/drums';
 import type {
   ChordId,
   ChordInversion,
   DiatonicChordId,
+  DrumStyle,
   InversionNotation,
   SecondaryDominantId,
   SeventhInversion,
@@ -39,6 +43,9 @@ interface ChordSelectorProps {
   melodyEnabled: boolean;
   melodyAllowTensions: boolean;
   melodyVolume: number;
+  drumsEnabled: boolean;
+  drumStyle: DrumStyle;
+  drumVolume: number;
   announceTriadQuality: boolean;
   playChordsBehindAnswer: boolean;
   onChange: (next: DiatonicChordId[]) => void;
@@ -55,6 +62,10 @@ interface ChordSelectorProps {
   onToggleMelody: (enabled: boolean) => void;
   onToggleMelodyAllowTensions: (enabled: boolean) => void;
   onChangeMelodyVolume: (volume: number) => void;
+  onToggleDrums: (enabled: boolean) => void;
+  onChangeDrumStyle: (style: DrumStyle) => void;
+  onChangeDrumVolume: (volume: number) => void;
+  onPreviewDrumStyle?: (style: DrumStyle) => void;
   onToggleTriadQuality: (enabled: boolean) => void;
   onToggleChordsBehindAnswer: (enabled: boolean) => void;
 }
@@ -135,6 +146,9 @@ export function ChordSelector({
   melodyEnabled,
   melodyAllowTensions,
   melodyVolume,
+  drumsEnabled,
+  drumStyle,
+  drumVolume,
   announceTriadQuality,
   playChordsBehindAnswer,
   onChange,
@@ -149,6 +163,10 @@ export function ChordSelector({
   onToggleMelody,
   onToggleMelodyAllowTensions,
   onChangeMelodyVolume,
+  onToggleDrums,
+  onChangeDrumStyle,
+  onChangeDrumVolume,
+  onPreviewDrumStyle,
   onToggleTriadQuality,
   onToggleChordsBehindAnswer,
 }: ChordSelectorProps) {
@@ -1261,6 +1279,83 @@ export function ChordSelector({
                 step={0.05}
                 value={melodyVolume}
                 onChange={(e) => onChangeMelodyVolume(Number(e.target.value))}
+                className="studio-slider mt-1"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Progressive Drum groove drawer */}
+      <div className="mt-3 border-t border-[#2B323B] pt-3.5">
+        <SwitchRow
+          id="toggle-drums"
+          label="Drum groove"
+          description={
+            drumsEnabled
+              ? (DRUM_STYLE_OPTIONS.find((opt) => opt.id === drumStyle)
+                  ?.description ?? 'Plays a groove behind questions and replay')
+              : 'Plays a musical drum beat behind questions and replay'
+          }
+          checked={drumsEnabled}
+          onChange={onToggleDrums}
+        />
+
+        {drumsEnabled && (
+          <div className="mt-3 space-y-3 rounded-xl border border-[#2B323B] bg-[#16191D] p-3">
+            <div>
+              <span className="block text-xs font-medium text-[#F3EFE6]">
+                Groove style
+              </span>
+              <div
+                className="mt-1.5 grid grid-cols-4 gap-1.5"
+                role="group"
+                aria-label="Groove style"
+              >
+                {DRUM_STYLE_OPTIONS.map((option) => {
+                  const active = drumStyle === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        onChangeDrumStyle(option.id);
+                        onPreviewDrumStyle?.(option.id);
+                      }}
+                      className={`min-h-[38px] rounded-lg border px-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4FB3A4] ${
+                        active
+                          ? 'border-[#4FB3A4] bg-[#4FB3A4]/20 text-[#4FB3A4]'
+                          : 'border-[#343C47] bg-[#252B33] text-[#9CA3AE] hover:text-[#F3EFE6]'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="border-t border-[#2B323B] pt-2.5">
+              <div className="flex items-baseline justify-between">
+                <label
+                  htmlFor="drum-volume-slider"
+                  className="text-xs font-medium text-[#F3EFE6]"
+                >
+                  Drum volume
+                </label>
+                <span className="text-xs font-semibold text-[#4FB3A4] tabular-nums">
+                  {Math.round(drumVolume * 100)}%
+                </span>
+              </div>
+              <input
+                id="drum-volume-slider"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={drumVolume}
+                onChange={(e) => onChangeDrumVolume(Number(e.target.value))}
                 className="studio-slider mt-1"
               />
             </div>
