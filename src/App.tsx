@@ -23,7 +23,7 @@ export function App() {
   } = useEarTrainer();
 
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pb-12 pt-4">
+    <main className="safe-area-main mx-auto min-h-dvh w-full max-w-[460px]">
       <PocketStage snapshot={snapshot} settings={settings} />
 
       <TransportBar
